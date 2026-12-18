@@ -62,7 +62,8 @@ async function signApk(bt: BuildTools, apkPath: string, signing: SigningInputs, 
       const aligned = path.join(temp, 'aligned.apk');
       await runOrThrow(tool(bt, 'zipalign'), zipalignArgs(bt.version, apkPath, aligned));
 
-      const signed = apkPath.replace(/(-unsigned)?\.apk$/i, '-signed.apk');
+      // Reads from the aligned copy, so re-signing a `-signed.apk` in place is safe.
+      const signed = apkPath.replace(/(-unsigned|-signed)?\.apk$/i, '-signed.apk');
       await runOrThrow(
         tool(bt, 'apksigner'),
         [

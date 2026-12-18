@@ -20304,7 +20304,7 @@ async function signApk(bt, apkPath, signing, temp) {
     try {
       const aligned = path2.join(temp, "aligned.apk");
       await runOrThrow(tool(bt, "zipalign"), zipalignArgs(bt.version, apkPath, aligned));
-      const signed = apkPath.replace(/(-unsigned)?\.apk$/i, "-signed.apk");
+      const signed = apkPath.replace(/(-unsigned|-signed)?\.apk$/i, "-signed.apk");
       await runOrThrow(
         tool(bt, "apksigner"),
         [
