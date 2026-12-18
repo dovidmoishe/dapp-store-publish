@@ -1,0 +1,115 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Lint, test and build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - name: Check dist/ is committed and up to date
+        run: |
+          if [ -n "$(git status --porcelain -- dist)" ]; then
+            git status --short -- dist
+            echo "::error::dist/ is out of date. Run 'npm run build' and commit the result."
+            exit 1
+          fi
+
+  dry-run:
+    name: Dry run on a sample Gradle app
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Create a throwaway keystore
+        id: keystore
+        run: |
+          password="$(openssl rand -hex 16)"
+          echo "::add-mask::$password"
+          keytool -genkeypair -keystore "$RUNNER_TEMP/throwaway.jks" -storetype PKCS12 \
+            -storepass "$password" -keypass "$password" -alias upload \
+            -keyalg RSA -keysize 2048 -validity 30 -dname "CN=dapp-store-publish CI" -noprompt
+          {
+            echo "password=$password"
+            echo "base64=$(base64 -w0 "$RUNNER_TEMP/throwaway.jks")"
+          } >> "$GITHUB_OUTPUT"
+          rm "$RUNNER_TEMP/throwaway.jks"
+
+      - name: Build, sign and dry-run
+        id: publish
+        uses: ./
+        with:
+          working-directory: test-app
+          build-command: ./gradlew assembleRelease --no-daemon --stacktrace
+          keystore-base64: ${{ steps.keystore.outputs.base64 }}
+          keystore-password: ${{ steps.keystore.outputs.password }}
+          key-alias: upload
+          previous-version-code: 2
+          whats-new: CI dry run of ${{ github.sha }}
+          dry-run: true
+
+      - name: Check outputs
+        env:
+          APK: ${{ steps.publish.outputs.apk-path }}
+          PACKAGE: ${{ steps.publish.outputs.package-name }}
+          VERSION_NAME: ${{ steps.publish.outputs.version-name }}
+          VERSION_CODE: ${{ steps.publish.outputs.version-code }}
+          PORTAL_URL: ${{ steps.publish.outputs.portal-url }}
+        run: |
+          set -x
+          test "$PACKAGE" = com.example.dappstorepublish
+          test "$VERSION_NAME" = 1.2.3
+          test "$VERSION_CODE" = 3
+          test "$PORTAL_URL" = https://publish.solanamobile.com/dashboard
+          test -f "$APK"
+          bt="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          "$bt/apksigner" verify --print-certs "$APK" | grep -q 'CN=dapp-store-publish CI'
+          if ls "$RUNNER_TEMP" | grep -q dapp-store-publish; then
+            echo "::error::temp files were left behind"; exit 1
+          fi
+
+      - name: Refuse a versionCode that has not gone up
+        id: stale
+        continue-on-error: true
+        uses: ./
+        with:
+          apk-path: ${{ steps.publish.outputs.apk-path }}
+          previous-version-code: 3
+          whats-new: should fail
+          dry-run: true
+
+      - name: Check the stale versionCode was refused
+        if: steps.stale.outcome != 'failure'
+        run: |
+          echo "::error::expected the action to fail when versionCode did not go up"
+          exit 1
+
+      - name: Refuse to publish without credentials
+        id: nocreds
+        continue-on-error: true
+        uses: ./
+        with:
+          apk-path: ${{ steps.publish.outputs.apk-path }}
+          whats-new: should fail
+
+      - name: Check missing credentials were refused
+        if: steps.nocreds.outcome != 'failure'
+        run: |
+          echo "::error::expected the action to fail without api-key and signer-keypair"
+          exit 1
