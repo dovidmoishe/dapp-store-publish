@@ -15,11 +15,15 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      # No install scripts: nothing here needs native builds, and the bundled
+      # CLI falls back to pure JavaScript.
+      - run: npm ci --ignore-scripts
       - run: npm run lint
       - run: npm test
       - run: npm run build
@@ -30,12 +34,25 @@ jobs:
             echo "::error::dist/ is out of date. Run 'npm run build' and commit the result."
             exit 1
           fi
+      - name: Smoke-test the bundled CLI
+        run: |
+          set +e
+          out="$(node dist/dapp-store-cli.js --version 2>&1)"
+          echo "$out"
+          echo "$out" | grep -qx '1.0.1' || { echo "::error::bundled CLI did not report its version"; exit 1; }
+          out="$(DAPP_STORE_API_KEY=x node dist/dapp-store-cli.js --apk-file /nonexistent.apk --whats-new x --keypair x 2>&1)"
+          code=$?
+          echo "$out"
+          test "$code" -eq 1 && echo "$out" | grep -q 'APK file not found' || { echo "::error::bundled CLI did not validate its input"; exit 1; }
 
   dry-run:
     name: Dry run on a sample Gradle app
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
       - name: Create a throwaway keystore
         id: keystore
@@ -114,4 +131,31 @@ jobs:
         if: steps.nocreds.outcome != 'failure'
         run: |
           echo "::error::expected the action to fail without api-key and signer-keypair"
+          exit 1
+
+      - name: Create a keystore that looks like the Android debug key
+        id: debugkey
+        run: |
+          keytool -genkeypair -keystore "$RUNNER_TEMP/debug.jks" -storetype PKCS12 \
+            -storepass android -keypass android -alias androiddebugkey \
+            -keyalg RSA -keysize 2048 -validity 30 -dname "CN=Android Debug,O=Android,C=US" -noprompt
+          echo "base64=$(base64 -w0 "$RUNNER_TEMP/debug.jks")" >> "$GITHUB_OUTPUT"
+          rm "$RUNNER_TEMP/debug.jks"
+
+      - name: Refuse an APK signed with the debug key
+        id: debugsigned
+        continue-on-error: true
+        uses: ./
+        with:
+          apk-path: ${{ steps.publish.outputs.apk-path }}
+          keystore-base64: ${{ steps.debugkey.outputs.base64 }}
+          keystore-password: android
+          key-alias: androiddebugkey
+          whats-new: should fail
+          dry-run: true
+
+      - name: Check the debug-signed APK was refused
+        if: steps.debugsigned.outcome != 'failure'
+        run: |
+          echo "::error::expected the action to refuse a debug-signed APK"
           exit 1

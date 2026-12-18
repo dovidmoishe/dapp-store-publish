@@ -15,3 +15,12 @@ updates:
     groups:
       dev-dependencies:
         dependency-type: development
+    ignore:
+      # typescript-eslint supports TypeScript < 6.1.
+      - dependency-name: typescript
+        update-types: [version-update:semver-major]
+      # Types must match the node24 runtime in action.yml.
+      - dependency-name: "@types/node"
+        update-types: [version-update:semver-major]
+      # Bumped by hand: dist/ must be rebuilt and the CLI's output re-checked (issue #2).
+      - dependency-name: "@solana-mobile/dapp-store-cli"

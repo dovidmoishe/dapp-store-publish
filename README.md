@@ -32,28 +32,37 @@ This action only ships **updates**. The portal finds your app from the APK's pac
 
 If you run the action before this, the submission fails and the error says to do the first release by hand.
 
-### 2. Create the secrets
+### 2. Create a `dapp-store` environment with the secrets
 
-In your repository, open **Settings → Secrets and variables → Actions** and add:
+Open **Settings → Environments → New environment**, name it `dapp-store`, and add the secrets there, not as repository secrets. Then only jobs that declare `environment: dapp-store` can read them, and you can control who can use them:
+
+- **Required reviewers:** someone has to approve each publish before the job gets the secrets.
+- **Deployment branches and tags:** allow only your release tags (for example `v*`). Then a tag pushed on some unreviewed commit can't reach the secrets.
+
+Also protect those tags with a tag ruleset (**Settings → Rules → Rulesets**), so they can't be moved or deleted once a release ships.
 
 | Secret | What it is |
 | --- | --- |
-| `DAPP_STORE_API_KEY` | Portal API key from [Settings → API keys](https://publish.solanamobile.com/dashboard/settings/api-keys). |
+| `DAPP_STORE_API_KEY` | Portal API key from [Settings → API keys](https://publish.solanamobile.com/dashboard/settings/api-keys). Anyone holding it can submit updates to your app, so treat it like a signing key. |
 | `DAPP_STORE_SIGNER_KEYPAIR` | A Solana keypair: the contents of a Solana CLI `id.json` (a JSON array of 64 numbers), or that file base64-encoded. The CLI uses it to sign the release NFT transaction, and requires it to hold **at least 0.016 SOL on mainnet** (each release costs about 0.015 SOL in rent and fees). Solana Mobile's docs only call it "a signer keypair"; the publisher wallet connected in the portal is the safe choice. |
 | `ANDROID_KEYSTORE_BASE64` | Your release keystore, base64-encoded: `base64 -w0 release.jks` (macOS: `base64 -i release.jks`). Only if the action signs the APK. |
 | `ANDROID_KEYSTORE_PASSWORD` | Keystore password. |
 | `ANDROID_KEY_ALIAS` | Key alias in the keystore. |
 | `ANDROID_KEY_PASSWORD` | Key password. Leave it out if it equals the keystore password. |
 
-The signer keypair is a hot wallet sitting in CI. Keep only a little SOL in it and top it up as needed.
+The signer keypair is a hot wallet in CI. Keep only a few releases' worth of SOL in it. The CLI checks each transaction the portal asks it to sign, which blocks plain transfers, but it doesn't cap the priority fee. So a compromised portal or CLI could still spend the balance on fees.
 
 ### 3. Let the workflow edit the release
 
-To write the result back to the release, the job needs `permissions: contents: write`. Without it the submission still happens; the action only warns.
+To write the result back to the release, the publish job needs `permissions: contents: write`. Without it the submission still happens; the action only warns.
 
 ## Workflows
 
 Each workflow runs when a GitHub release is published. The release notes become "What's new" unless you set `whats-new`.
+
+**Build and publish in separate jobs.** A build runs a lot of third-party code: Gradle plugins, npm packages, and scripts they start. If that code runs in the job that holds your secrets, it can read them. Removing the secrets from its environment doesn't stop that, because it runs as the same user. So build in a job with no secrets, pass the APK along as an artifact, and publish in a job where only this action and the Android SDK's signing tools run. The examples below do this.
+
+The `build-command` input builds and publishes in one step, for apps whose whole build you trust. In that setup the build runs alongside your API key, signer keypair and keystore.
 
 ### Native Android (Gradle)
 
@@ -64,19 +73,38 @@ on:
   release:
     types: [published]
 
-permissions:
-  contents: write
+permissions: {}
 
 jobs:
-  publish:
+  build:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ./gradlew assembleRelease
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: apk
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
 
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment: dapp-store
+    permissions:
+      contents: write # to add the result to the release notes
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: apk
+          path: apk
       - uses: dovidmoishe/dapp-store-publish@<commit-sha>
         with:
-          build-command: ./gradlew assembleRelease
-          # apk-path: app/build/outputs/apk/release/app-release-unsigned.apk
+          apk-path: apk/app-release-unsigned.apk
           keystore-base64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           keystore-password: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           key-alias: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -85,11 +113,11 @@ jobs:
           signer-keypair: ${{ secrets.DAPP_STORE_SIGNER_KEYPAIR }}
 ```
 
-GitHub's `ubuntu-24.04` image has the Android SDK (with `ANDROID_HOME` set) and Java 17. If your build needs another JDK, add `actions/setup-java` first. If Gradle already signs the release build, drop the four keystore inputs; the action still checks that the APK is signed.
+GitHub's `ubuntu-24.04` image has the Android SDK (with `ANDROID_HOME` set) and Java 17. If your build needs another JDK, add `actions/setup-java` to the build job. Gradle names the APK `app-release-unsigned.apk` when the release build has no signing config. If your Gradle build already signs it with your release key, use `apk/app-release.apk` and drop the four keystore inputs; the action still checks the signature. It refuses an APK signed with the Android debug key or built as debuggable.
 
 ### Expo
 
-`npx expo prebuild` generates `android/`, then Gradle builds it. Expo's generated project signs release builds with the debug key, so let the action sign with your real keystore (it replaces the debug signature).
+`npx expo prebuild` generates `android/`, then Gradle builds it. Expo's generated project signs release builds with the debug key, so the publish job signs again with your real keystore, which replaces the debug signature.
 
 ```yaml
 name: Publish to dApp Store
@@ -98,28 +126,49 @@ on:
   release:
     types: [published]
 
-permissions:
-  contents: write
+permissions: {}
 
 jobs:
-  publish:
+  build:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     defaults:
       run:
         working-directory: apps/mobile # your Expo app
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
+          cache-dependency-path: apps/mobile/package-lock.json
       - run: npm ci
       - run: npx expo prebuild --platform android --no-install
+      - run: ./gradlew assembleRelease
+        working-directory: apps/mobile/android
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: apk
+          path: apps/mobile/android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
 
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment: dapp-store
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: apk
+          path: apk
       - uses: dovidmoishe/dapp-store-publish@<commit-sha>
         with:
-          working-directory: apps/mobile/android
-          build-command: ./gradlew assembleRelease
+          apk-path: apk/app-release.apk
           keystore-base64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           keystore-password: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           key-alias: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -128,23 +177,73 @@ jobs:
           signer-keypair: ${{ secrets.DAPP_STORE_SIGNER_KEYPAIR }}
 ```
 
-Set `android.versionCode` in `app.json`/`app.config.*` and bump it for every release, or the portal rejects the update. In a monorepo, adjust `working-directory` and the install step to your package manager.
+Set `android.versionCode` in `app.json`/`app.config.*` and bump it for every release, or the portal rejects the update. In a monorepo where the lockfile sits at the root, point `cache-dependency-path` there and adjust the install step to your package manager.
 
-**With `eas build --local` instead:** use an EAS profile that outputs an APK (`"android": { "buildType": "apk" }`), then pass its output path:
+**With `eas build --local` instead:** use an EAS profile that outputs an APK (`"android": { "buildType": "apk" }`) and replace the prebuild and Gradle steps in the build job with:
 
 ```yaml
       - run: npx eas-cli@<version> build --platform android --profile dapp-store --local --non-interactive --output dapp-store.apk
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+```
 
+Upload `apps/mobile/dapp-store.apk`, and drop the keystore inputs from the publish job. EAS signs with the credentials it manages, which must be the same key as your first dApp Store release. That build job then holds your signing key, because EAS fetches it there.
+
+### Flutter
+
+Flutter's default template signs release builds with the debug key, so the publish job signs with your release keystore.
+
+```yaml
+name: Publish to dApp Store
+
+on:
+  release:
+    types: [published]
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+      - run: flutter build apk --release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment: dapp-store
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: apk
+          path: apk
       - uses: dovidmoishe/dapp-store-publish@<commit-sha>
         with:
-          apk-path: apps/mobile/dapp-store.apk
+          apk-path: apk/app-release.apk
+          keystore-base64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          keystore-password: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          key-alias: ${{ secrets.ANDROID_KEY_ALIAS }}
+          key-password: ${{ secrets.ANDROID_KEY_PASSWORD }}
           api-key: ${{ secrets.DAPP_STORE_API_KEY }}
           signer-keypair: ${{ secrets.DAPP_STORE_SIGNER_KEYPAIR }}
 ```
 
-EAS signs with the credentials it manages, so no keystore inputs are needed. Those credentials must be the same key as your first dApp Store release.
+The version comes from `version: 1.2.3+4` in `pubspec.yaml`: `1.2.3` is the versionName and `4` the versionCode, so bump the number after `+` for every release. Build one universal APK; `--split-per-abi` makes several, and the dApp Store takes one per release.
 
 ### Prebuilt APK attached to the release
 
@@ -157,12 +256,14 @@ on:
   release:
     types: [published]
 
-permissions:
-  contents: write
+permissions: {}
 
 jobs:
   publish:
     runs-on: ubuntu-24.04
+    environment: dapp-store
+    permissions:
+      contents: write
     steps:
       - name: Download the APK from the release
         env:
@@ -181,14 +282,14 @@ jobs:
 
 ### Try it first
 
-Add `dry-run: true` to any of these. The action builds, signs, reads the version and prints the "What's new" text, but does not submit and does not edit the release. Dry runs need neither the API key nor the signer keypair.
+Add `dry-run: true` to any of these. The action signs, reads the version, checks the keypair if you pass one, and prints the "What's new" text. It does not submit and does not edit the release. Dry runs need neither the API key nor the signer keypair.
 
 ## Inputs
 
 | Input | Default | Description |
 | --- | --- | --- |
-| `apk-path` | | APK to submit, relative to `working-directory`. Required unless `build-command` is set; then the action looks for one release APK under `**/build/outputs/apk/`. |
-| `build-command` | | Bash command that builds the APK, run in `working-directory`. |
+| `apk-path` | | APK to submit, relative to `working-directory`. Required unless `build-command` is set; then the action looks for one release APK under `**/build/outputs/apk/**/release/` or Flutter's `build/app/outputs/flutter-apk/`. |
+| `build-command` | | Bash command that builds the APK, run in `working-directory`. It runs in the same job as your secrets; see [Workflows](#workflows). |
 | `working-directory` | `.` | Directory for `build-command` and a relative `apk-path`. |
 | `whats-new` | release body | "What's new" text. Defaults to the triggering release's notes (then its title). |
 | `whats-new-max-length` | `4000` | Longer text is cut at a word break and ends in "…". Solana Mobile documents no limit and the portal's form enforces none; this keeps listings readable. |
@@ -200,7 +301,7 @@ Add `dry-run: true` to any of these. The action builds, signs, reads the version
 | `key-password` | keystore password | Key password. |
 | `previous-version-code` | | Fail unless the APK's `versionCode` is greater than this. |
 | `dry-run` | `false` | Check everything, submit nothing. |
-| `comment-on-release` | `true` | Append the outcome to the release notes. Re-runs replace the earlier block. |
+| `comment-on-release` | `true` | Append the outcome to the release notes. Re-runs replace the earlier block, except that a failed re-run never hides an earlier successful submission of the same versionCode. |
 | `github-token` | `github.token` | Token used to edit the release. |
 | `portal-url` | `https://publish.solanamobile.com` | Portal origin. |
 | `rpc-url` | public mainnet RPC | RPC the CLI uses to check the signer's SOL balance before it starts. |
@@ -210,7 +311,7 @@ Add `dry-run: true` to any of these. The action builds, signs, reads the version
 
 | Output | Description |
 | --- | --- |
-| `release-id` | Portal release ID. |
+| `release-id` | Portal release ID. Also set when a submission fails after the portal created the release, so you can find it or resume it. |
 | `portal-url` | `https://publish.solanamobile.com/dashboard/releases/<release-id>` (the dashboard on a dry run). |
 | `release-mint-address` | Address of the release NFT. |
 | `version-name` | `versionName` from the APK. |
@@ -220,16 +321,21 @@ Add `dry-run: true` to any of these. The action builds, signs, reads the version
 
 ## Checks before submitting
 
-- The APK exists and is signed (`apksigner verify`). The action prints the signing certificate's SHA-256 so you can compare it with your first release.
+- The APK exists and is signed (`apksigner verify`), and not with the Android debug key. The action prints the signing certificate's SHA-256 so you can compare it with your first release.
+- The APK is not a debuggable build.
 - `versionCode` is between 1 and 2,100,000,000, and above `previous-version-code` when you set it. The portal doesn't let API-key clients read the live version, so it can't be checked automatically; the portal rejects a version that hasn't gone up.
 - A warning when the release tag (`v1.4.0`) doesn't match `versionName`.
 - "What's new" is not empty.
+- The signer keypair is a valid keypair (its public half matches its secret half), on dry runs too.
 
 ## Secrets handling
 
-- The API key, keypair, keystore and passwords are registered as masked secrets and never printed.
+- The API key, keypair, keystore, passwords and `rpc-url` are registered as masked secrets and never printed. Error text written to the release notes and job summary has them replaced with `***`, since GitHub masks only the log.
 - The keystore and keypair are written with mode 600 into a private (700) directory under `$RUNNER_TEMP`. Each is deleted as soon as its step is done, and the directory is removed at the end even if a step fails.
-- Passwords reach `apksigner` through environment variables (`--ks-pass env:…`), not the command line. The API key reaches the CLI through `DAPP_STORE_API_KEY`. The CLI runs with the action's `INPUT_*` variables removed, from the temp directory, so it doesn't read a `.env` file from your repository.
+- Passwords reach `apksigner` through environment variables (`--ks-pass env:…`), not the command line. The API key reaches the CLI through `DAPP_STORE_API_KEY`.
+- Programs the action starts (the build command, the SDK tools, the CLI) get an environment without the action's inputs and without the runner's Actions and OIDC tokens. This stops accidental leaks only. It doesn't sandbox code running as the same user; that is why the build belongs in its own job.
+- The CLI runs from the temp directory, so it doesn't read a `.env` file from your repository. While it runs, GitHub workflow commands are turned off, so text from the portal can't act as one.
+- Identifiers from the CLI's output are checked against a strict format before they go into outputs or the release notes.
 
 ## How it works
 
@@ -252,7 +358,9 @@ npm test       # vitest
 npm run build  # writes dist/; commit it
 ```
 
-CI runs lint, tests and the build, fails if `dist/` isn't up to date, and does a dry run on the small Gradle app in `test-app/`: it builds the app on `ubuntu-24.04`, signs it with a throwaway keystore and checks the outputs.
+CI runs lint, tests and the build, fails if `dist/` isn't up to date, and smoke-tests the bundled CLI. It also does a dry run on the small Gradle app in `test-app/`: it builds the app on `ubuntu-24.04`, signs it with a throwaway keystore, and checks the outputs. It then checks that a stale versionCode, missing credentials and a debug-signed APK are each refused.
+
+Report security problems privately; see [SECURITY.md](SECURITY.md).
 
 ## License
 
