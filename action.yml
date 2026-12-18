@@ -49,7 +49,7 @@ inputs:
     required: false
     default: 'false'
   comment-on-release:
-    description: Append the outcome to the triggering release's notes (replaced on re-runs). Needs `permissions: contents: write`. Skipped on dry runs.
+    description: "Append the outcome to the triggering release's notes (replaced on re-runs). Needs `permissions: contents: write`. Skipped on dry runs."
     required: false
     default: 'true'
   github-token:
