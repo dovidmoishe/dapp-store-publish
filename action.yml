@@ -1,0 +1,88 @@
+name: Publish to Solana dApp Store
+description: Build (optional), sign and submit an Android APK update to the Solana dApp Store, then report the result on the GitHub release.
+author: dovidmoishe
+branding:
+  icon: upload-cloud
+  color: purple
+
+inputs:
+  apk-path:
+    description: Path to the APK, relative to working-directory. Required unless build-command is set; with build-command and no apk-path, the action looks for one release APK under **/build/outputs/apk/.
+    required: false
+  build-command:
+    description: Shell command (bash) that builds the APK, run in working-directory. For example `./gradlew assembleRelease`.
+    required: false
+  working-directory:
+    description: Directory for build-command and relative apk-path.
+    required: false
+    default: .
+  whats-new:
+    description: Release notes shown as "What's new" in the store. Defaults to the body of the triggering GitHub release (then its name).
+    required: false
+  whats-new-max-length:
+    description: Cut "What's new" to this many characters. The portal documents no limit; this keeps the listing readable.
+    required: false
+    default: '4000'
+  api-key:
+    description: Publisher portal API key (https://publish.solanamobile.com/dashboard/settings/api-keys). Required unless dry-run.
+    required: false
+  signer-keypair:
+    description: Solana keypair that signs the release NFT, as the JSON array from a Solana CLI id.json (or that file base64-encoded). Needs at least 0.016 SOL on mainnet. Required unless dry-run.
+    required: false
+  keystore-base64:
+    description: Base64 of the Android keystore (.jks/.keystore). When set, the action zipaligns and signs the APK with apksigner.
+    required: false
+  keystore-password:
+    description: Keystore password.
+    required: false
+  key-alias:
+    description: Alias of the signing key in the keystore.
+    required: false
+  key-password:
+    description: Password of the signing key. Defaults to keystore-password.
+    required: false
+  previous-version-code:
+    description: If set, fail unless the APK's versionCode is greater. The portal does not expose the live versionCode to API clients.
+    required: false
+  dry-run:
+    description: Build, sign, inspect and validate everything, but do not submit.
+    required: false
+    default: 'false'
+  comment-on-release:
+    description: Append the outcome to the triggering release's notes (replaced on re-runs). Needs `permissions: contents: write`. Skipped on dry runs.
+    required: false
+    default: 'true'
+  github-token:
+    description: Token used to edit the release.
+    required: false
+    default: ${{ github.token }}
+  portal-url:
+    description: Publisher portal origin.
+    required: false
+    default: https://publish.solanamobile.com
+  rpc-url:
+    description: Solana RPC URL for the CLI's pre-flight SOL balance check. Defaults to the public mainnet endpoint.
+    required: false
+  idempotency-key:
+    description: Passed to the portal so a retried submission is not duplicated. Defaults to a random key per run.
+    required: false
+
+outputs:
+  release-id:
+    description: Portal release ID of the submission.
+  portal-url:
+    description: Link to the release in the publisher portal (the dashboard if the release ID is unknown).
+  release-mint-address:
+    description: Address of the release NFT.
+  version-name:
+    description: versionName read from the APK.
+  version-code:
+    description: versionCode read from the APK.
+  package-name:
+    description: Android package name read from the APK.
+  apk-path:
+    description: Absolute path of the APK that was (or would be) submitted, after signing.
+
+runs:
+  using: node24
+  main: dist/index.js

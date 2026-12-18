@@ -1,0 +1,15 @@
+bigint: Failed to load bindings, pure JS will be used (try npm run rebuild?)
+
+┌─────────────────────────────── KeyPair Error ────────────────────────────────┐
+│                                                                              │
+│   Something went wrong when attempting to retrieve the keypair at bad.json   │
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+
+
+   ┌──────────────── Error ─────────────────┐
+   │                                        │
+   │   Failed to load the signer keypair.   │
+   │                                        │
+   └────────────────────────────────────────┘
+

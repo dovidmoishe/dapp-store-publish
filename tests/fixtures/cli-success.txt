@@ -1,0 +1,17 @@
+Publishing version: Connecting to publishing portal
+Verbose: Release ID: rel_01JH8XQ2V9K4
+Verbose: Publication session ID: pub_01JH8XQ3
+Verbose: Ingestion session ID: ing_01JH8XQ1
+Verbose: Release transaction signature: 5Nf2v9tP
+Verbose: Ticket ID: 31337
+Publishing version: Publication workflow completed
+
+ ┌────────────────────── Version publication completed ──────────────────────┐
+ │                                                                           │
+ │   This app is now in review.                                              │
+ │   Release mint address: GZ3hW8cUqYfK7aJ1pD9rT2xM4nB6vE5sL8kQ1wR3tY7u      │
+ │   Collection mint address: 9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin   │
+ │   Ticket ID: 31337                                                        │
+ │                                                                           │
+ └───────────────────────────────────────────────────────────────────────────┘
+
