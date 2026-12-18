@@ -45,9 +45,11 @@ jobs:
           keytool -genkeypair -keystore "$RUNNER_TEMP/throwaway.jks" -storetype PKCS12 \
             -storepass "$password" -keypass "$password" -alias upload \
             -keyalg RSA -keysize 2048 -validity 30 -dname "CN=dapp-store-publish CI" -noprompt
+          keystore="$(base64 -w0 "$RUNNER_TEMP/throwaway.jks")"
+          echo "::add-mask::$keystore"
           {
             echo "password=$password"
-            echo "base64=$(base64 -w0 "$RUNNER_TEMP/throwaway.jks")"
+            echo "base64=$keystore"
           } >> "$GITHUB_OUTPUT"
           rm "$RUNNER_TEMP/throwaway.jks"
 
