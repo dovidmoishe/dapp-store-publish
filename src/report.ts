@@ -30,7 +30,7 @@ export function renderReport(input: ReportInput): string {
     [
       'Version',
       input.versionName !== undefined || input.versionCode !== undefined
-        ? `${input.versionName ?? '?'} (versionCode ${input.versionCode ?? '?'})`
+        ? `${input.versionName ? inlineCode(input.versionName) : '?'} (versionCode ${input.versionCode ?? '?'})`
         : undefined,
     ],
     ['Portal release', input.releaseId && input.portalUrl ? `[${input.releaseId}](${input.portalUrl})` : undefined],
@@ -41,22 +41,41 @@ export function renderReport(input: ReportInput): string {
     if (value) lines.push(`- **${label}:** ${value}`);
   }
   if (input.error) {
-    const fence = input.error.includes('```') ? '~~~~' : '```';
+    // The block's own markers would cut it short the next time it is replaced.
+    const error = input.error.replaceAll(REPORT_START, '').replaceAll(REPORT_END, '').trim();
+    // A fence longer than any backtick run inside can't be closed early.
+    const longestRun = Math.max(0, ...Array.from(error.matchAll(/`+/g), (m) => m[0].length));
+    const fence = '`'.repeat(Math.max(3, longestRun + 1));
     if (lines.at(-1) !== '') lines.push('');
-    lines.push(fence, input.error.trim(), fence);
+    lines.push(fence, error, fence);
   }
   return [REPORT_START, ...lines, REPORT_END].join('\n');
 }
 
-/** Replaces this action's report in a release body, or appends it. */
-export function upsertReport(body: string | null | undefined, report: string): string {
+function currentReport(body: string): string | undefined {
+  const start = body.indexOf(REPORT_START);
+  if (start === -1) return undefined;
+  const end = body.indexOf(REPORT_END, start);
+  return end === -1 ? undefined : body.slice(start, end + REPORT_END.length);
+}
+
+/**
+ * Returns the release body with this action's report replaced or appended, or
+ * `undefined` to leave it as it is: a failed re-run must not hide that the same
+ * versionCode was already submitted.
+ */
+export function updateReleaseBody(body: string | null | undefined, input: ReportInput): string | undefined {
   const current = (body ?? '').replace(/\r\n?/g, '\n');
-  const start = current.indexOf(REPORT_START);
-  if (start !== -1) {
-    const end = current.indexOf(REPORT_END, start);
-    if (end !== -1) {
-      return current.slice(0, start) + report + current.slice(end + REPORT_END.length);
-    }
+  const report = renderReport(input);
+  const existing = currentReport(current);
+  if (existing !== undefined) {
+    const alreadySubmitted =
+      input.outcome !== 'submitted' &&
+      input.versionCode !== undefined &&
+      existing.includes(HEADINGS.submitted) &&
+      existing.includes(`(versionCode ${input.versionCode})`);
+    if (alreadySubmitted) return undefined;
+    return current.replace(existing, () => report);
   }
   const trimmed = current.trimEnd();
   return trimmed === '' ? report : `${trimmed}\n\n${report}`;

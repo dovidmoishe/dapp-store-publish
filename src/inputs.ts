@@ -141,7 +141,10 @@ export function parseInputs(read: InputReader): ActionInputs {
     DEFAULT_WHATS_NEW_MAX_LENGTH;
 
   const portalRaw = optional(read('portal-url'));
+  // Validated but passed on verbatim: it often carries a provider API key, and
+  // a rewritten URL would no longer match the masked secret.
   const rpcRaw = optional(read('rpc-url'));
+  if (rpcRaw) parseHttpsUrl('rpc-url', rpcRaw);
 
   return {
     apkPath,
@@ -157,7 +160,7 @@ export function parseInputs(read: InputReader): ActionInputs {
     commentOnRelease: parseBoolean('comment-on-release', read('comment-on-release'), true),
     githubToken: optional(read('github-token')),
     portalUrl: portalRaw ? parseHttpsUrl('portal-url', portalRaw) : DEFAULT_PORTAL_URL,
-    rpcUrl: rpcRaw ? parseHttpsUrl('rpc-url', rpcRaw) : undefined,
+    rpcUrl: rpcRaw,
     idempotencyKey: optional(read('idempotency-key')),
   };
 }

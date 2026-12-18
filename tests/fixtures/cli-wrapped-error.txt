@@ -1,0 +1,12 @@
+
+┌─────────────────────────────────── Error ────────────────────────────────────┐
+│                                                                              │
+│   publication.getPublicationSession: Release failed. See                     │
+│   https://publish.solanamobile.com/dashboard/apps/0123456789abcdef01234567   │
+│   89abcdef01234567/releases for details.                                     │
+│                                                                              │
+│   Cleanup also failed for release rel_0123456789abcdef0123456789abcdef0123   │
+│   456789abcdef0123456789abcdef0123.                                          │
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+

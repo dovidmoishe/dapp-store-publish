@@ -59,15 +59,22 @@ async function api(token: string, method: string, route: string, body?: unknown)
   return response.json();
 }
 
-/** Re-reads the release body (it may have been edited since the event) and rewrites it. */
+/**
+ * Re-reads the release body (it may have been edited since the event) and
+ * rewrites it. `transform` returns `undefined` to leave it unchanged; the
+ * result says whether the release was edited.
+ */
 export async function editReleaseBody(
   token: string,
   releaseId: number,
-  transform: (body: string | null) => string,
-): Promise<void> {
+  transform: (body: string | null) => string | undefined,
+): Promise<boolean> {
   const repo = process.env.GITHUB_REPOSITORY;
   if (!repo) throw new Error('GITHUB_REPOSITORY is not set.');
   const route = `/repos/${repo}/releases/${releaseId}`;
   const release = (await api(token, 'GET', route)) as { body: string | null };
-  await api(token, 'PATCH', route, { body: transform(release.body) });
+  const body = transform(release.body);
+  if (body === undefined) return false;
+  await api(token, 'PATCH', route, { body });
+  return true;
 }

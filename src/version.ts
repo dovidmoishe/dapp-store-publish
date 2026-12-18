@@ -2,6 +2,8 @@ export interface ApkInfo {
   packageName: string;
   versionCode: number;
   versionName: string;
+  /** The manifest sets android:debuggable (a debug build). */
+  debuggable: boolean;
 }
 
 // Google Play's ceiling for versionCode; Android itself stores it as an int.
@@ -25,6 +27,7 @@ export function parseBadging(output: string): ApkInfo {
     packageName,
     versionCode: Number(versionCodeRaw),
     versionName: field('versionName') ?? '',
+    debuggable: /^application-debuggable\s*$/m.test(output),
   };
 }
 
@@ -53,6 +56,9 @@ export function checkVersion(
       `versionCode ${apk.versionCode} has not gone up: the previous release is ${context.previousVersionCode}. ` +
         'Bump versionCode in your build (for Expo, android.versionCode in app.json/app.config) and rebuild.',
     );
+  }
+  if (apk.debuggable) {
+    errors.push('The APK is a debug build (android:debuggable is set). Submit a release build.');
   }
   if (apk.versionName === '') {
     warnings.push('The APK has no versionName.');

@@ -63,7 +63,16 @@ export function zipalignArgs(buildToolsVersion: string, input: string, output: s
 
 const SKIP_DIRS = new Set(['node_modules', '.git', '.gradle', 'intermediates', 'tmp']);
 
-/** Finds release APKs that Gradle wrote under `<module>/build/outputs/apk/`. */
+// Gradle: <module>/build/outputs/apk/[<flavor>/]release/*.apk
+const GRADLE_RELEASE_APK = /(?:^|\/)build\/outputs\/apk\/(?:[^/]+\/)*release\/[^/]+\.apk$/;
+// Flutter: build/app/outputs/flutter-apk/app-release.apk (or app-<abi>-release.apk)
+const FLUTTER_RELEASE_APK = /(?:^|\/)build\/app\/outputs\/flutter-apk\/[^/]*release[^/]*\.apk$/;
+
+/**
+ * Finds release APKs written by Gradle (`<module>/build/outputs/apk/.../release/`)
+ * or Flutter (`build/app/outputs/flutter-apk/`). Paths are matched relative to
+ * `root`, so a parent folder named "release" doesn't make debug builds count.
+ */
 export function findReleaseApks(root: string, maxDepth = 8): string[] {
   const found: string[] = [];
   const walk = (dir: string, depth: number) => {
@@ -78,14 +87,10 @@ export function findReleaseApks(root: string, maxDepth = 8): string[] {
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) {
         if (!SKIP_DIRS.has(entry.name)) walk(full, depth + 1);
-      } else if (
-        entry.name.endsWith('.apk') &&
+      } else if (entry.name.endsWith('.apk') && !entry.name.endsWith('-signed.apk')) {
         // `-signed.apk` is this action's own output from an earlier run.
-        !entry.name.endsWith('-signed.apk') &&
-        full.split(path.sep).join('/').includes('/build/outputs/apk/') &&
-        /release/i.test(full)
-      ) {
-        found.push(full);
+        const relative = path.relative(root, full).split(path.sep).join('/');
+        if (GRADLE_RELEASE_APK.test(relative) || FLUTTER_RELEASE_APK.test(relative)) found.push(full);
       }
     }
   };
@@ -96,7 +101,8 @@ export function findReleaseApks(root: string, maxDepth = 8): string[] {
 export function pickApk(candidates: string[], root: string): string {
   if (candidates.length === 0) {
     throw new Error(
-      `No release APK found under ${root}/**/build/outputs/apk/. Set \`apk-path\` to the APK your build produces.`,
+      `No release APK found under ${root} (looked in **/build/outputs/apk/**/release/ and build/app/outputs/flutter-apk/). ` +
+        'Set `apk-path` to the APK your build produces.',
     );
   }
   // Gradle names the APK `*-release-unsigned.apk` when no signing config is set.

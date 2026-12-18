@@ -18322,7 +18322,7 @@ var require_eventsource_stream = __commonJS({
     var defaultMaxEventSize = buffer.kStringMaxLength;
     var DATA = Buffer.from("data");
     var EVENT = Buffer.from("event");
-    var ID = Buffer.from("id");
+    var ID2 = Buffer.from("id");
     var RETRY = Buffer.from("retry");
     var minParserItems = 1024;
     var maxParserItems = 131072;
@@ -18538,7 +18538,7 @@ ${value}`;
           }
           return;
         }
-        if (isFieldName(line, fieldLength, ID)) {
+        if (isFieldName(line, fieldLength, ID2)) {
           if (isValidLastEventIdBytes(line, valueStart)) {
             this.setEventFieldSize("id", line.length - valueStart);
             event.id = line.toString("utf8", valueStart);
@@ -19756,6 +19756,8 @@ function zipalignArgs(buildToolsVersion, input, output) {
   return [...pageFlag, "-f", "4", input, output];
 }
 var SKIP_DIRS = /* @__PURE__ */ new Set(["node_modules", ".git", ".gradle", "intermediates", "tmp"]);
+var GRADLE_RELEASE_APK = /(?:^|\/)build\/outputs\/apk\/(?:[^/]+\/)*release\/[^/]+\.apk$/;
+var FLUTTER_RELEASE_APK = /(?:^|\/)build\/app\/outputs\/flutter-apk\/[^/]*release[^/]*\.apk$/;
 function findReleaseApks(root, maxDepth = 8) {
   const found = [];
   const walk = (dir, depth) => {
@@ -19770,9 +19772,9 @@ function findReleaseApks(root, maxDepth = 8) {
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) {
         if (!SKIP_DIRS.has(entry.name)) walk(full, depth + 1);
-      } else if (entry.name.endsWith(".apk") && // `-signed.apk` is this action's own output from an earlier run.
-      !entry.name.endsWith("-signed.apk") && full.split(path.sep).join("/").includes("/build/outputs/apk/") && /release/i.test(full)) {
-        found.push(full);
+      } else if (entry.name.endsWith(".apk") && !entry.name.endsWith("-signed.apk")) {
+        const relative = path.relative(root, full).split(path.sep).join("/");
+        if (GRADLE_RELEASE_APK.test(relative) || FLUTTER_RELEASE_APK.test(relative)) found.push(full);
       }
     }
   };
@@ -19782,7 +19784,7 @@ function findReleaseApks(root, maxDepth = 8) {
 function pickApk(candidates, root) {
   if (candidates.length === 0) {
     throw new Error(
-      `No release APK found under ${root}/**/build/outputs/apk/. Set \`apk-path\` to the APK your build produces.`
+      `No release APK found under ${root} (looked in **/build/outputs/apk/**/release/ and build/app/outputs/flutter-apk/). Set \`apk-path\` to the APK your build produces.`
     );
   }
   const signed = candidates.filter((c) => !c.includes("-unsigned"));
@@ -19802,43 +19804,54 @@ var BOX = /[│─┌┐└┘├┤┬┴┼╭╮╯╰║═]/g;
 function cleanCliText(text) {
   return text.replace(ANSI, "").split(/\r?\n/).map((line) => line.replace(BOX, " ").trim()).join("\n");
 }
-function lastMatch(text, label) {
+var ID = /^[A-Za-z0-9_.:-]{1,128}$/;
+var BASE58_ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+function lastMatch(text, label, valid) {
   const re = new RegExp(`^(?:Verbose:\\s*)?${label}:\\s*(\\S+)\\s*$`, "gm");
   let value;
   for (const m of text.matchAll(re)) value = m[1];
-  return value;
+  return value !== void 0 && valid.test(value) ? value : void 0;
 }
 function parsePublishOutput(raw) {
   const text = cleanCliText(raw);
   const result = {
-    releaseId: lastMatch(text, "Release ID"),
-    publicationSessionId: lastMatch(text, "Publication session ID"),
-    releaseMintAddress: lastMatch(text, "Release mint address"),
-    collectionMintAddress: lastMatch(text, "Collection mint address"),
-    ticketId: lastMatch(text, "Ticket ID")
+    releaseId: lastMatch(text, "Release ID", ID),
+    publicationSessionId: lastMatch(text, "Publication session ID", ID),
+    releaseMintAddress: lastMatch(text, "Release mint address", BASE58_ADDRESS),
+    collectionMintAddress: lastMatch(text, "Collection mint address", BASE58_ADDRESS),
+    ticketId: lastMatch(text, "Ticket ID", ID)
   };
   return Object.fromEntries(
     Object.entries(result).filter(([, v]) => v !== void 0)
   );
 }
+var BOX_CHROME = 2 + 2 * 3;
 function extractCliError(raw) {
+  const rawLines = raw.replace(ANSI, "").split(/\r?\n/);
   const lines = cleanCliText(raw).split("\n");
   const start = lines.findLastIndex((line) => line === "Error");
   if (start === -1) return void 0;
+  const innerWidth = Array.from((rawLines[start] ?? "").trim()).length - BOX_CHROME;
   const paragraphs = [];
-  let current = [];
+  let current = "";
+  let previous = "";
   let blanks = 0;
   for (const line of lines.slice(start + 1)) {
     if (line !== "") {
-      current.push(line);
+      const wordSoFar = current.slice(current.lastIndexOf(" ") + 1);
+      const nextWord = line.split(" ", 1)[0] ?? "";
+      const hardWrapped = Array.from(previous).length >= innerWidth && Array.from(wordSoFar + nextWord).length > innerWidth;
+      current = current === "" ? line : current + (hardWrapped ? "" : " ") + line;
+      previous = line;
       blanks = 0;
       continue;
     }
-    if (current.length > 0) paragraphs.push(current.join(" "));
-    current = [];
+    if (current !== "") paragraphs.push(current);
+    current = "";
+    previous = "";
     if (++blanks >= 2 && paragraphs.length > 0) break;
   }
-  if (current.length > 0) paragraphs.push(current.join(" "));
+  if (current !== "") paragraphs.push(current);
   const message = paragraphs.join("\n").trim();
   return message === "" ? void 0 : message;
 }
@@ -19852,11 +19865,19 @@ function explainFailure(message, packageName) {
 ${firstPublishHint(packageName)}` : message;
 }
 
+// src/redact.ts
+function redact(text, secrets) {
+  return [...new Set(secrets)].filter((secret) => secret.length >= 4).sort((a, b) => b.length - a.length).reduce((out, secret) => out.split(secret).join("***"), text);
+}
+
 // src/exec.ts
 import { spawn } from "node:child_process";
 import { randomUUID as randomUUID2 } from "node:crypto";
+var RUNNER_CREDENTIALS = /^ACTIONS_(?:RUNTIME_TOKEN|RUNTIME_URL|CACHE_URL|RESULTS_URL|ID_TOKEN_REQUEST_TOKEN|ID_TOKEN_REQUEST_URL)$/i;
 function withoutActionInputs(env) {
-  return Object.fromEntries(Object.entries(env).filter(([key]) => !key.toUpperCase().startsWith("INPUT_")));
+  return Object.fromEntries(
+    Object.entries(env).filter(([key]) => !key.toUpperCase().startsWith("INPUT_") && !RUNNER_CREDENTIALS.test(key))
+  );
 }
 async function withoutWorkflowCommands(block) {
   const token = randomUUID2();
@@ -19951,7 +19972,10 @@ async function editReleaseBody(token, releaseId, transform) {
   if (!repo) throw new Error("GITHUB_REPOSITORY is not set.");
   const route = `/repos/${repo}/releases/${releaseId}`;
   const release = await api(token, "GET", route);
-  await api(token, "PATCH", route, { body: transform(release.body) });
+  const body = transform(release.body);
+  if (body === void 0) return false;
+  await api(token, "PATCH", route, { body });
+  return true;
 }
 
 // src/inputs.ts
@@ -20046,6 +20070,7 @@ function parseInputs(read) {
   const whatsNewMaxLength = parsePositiveInteger("whats-new-max-length", read("whats-new-max-length")) ?? DEFAULT_WHATS_NEW_MAX_LENGTH;
   const portalRaw = optional(read("portal-url"));
   const rpcRaw = optional(read("rpc-url"));
+  if (rpcRaw) parseHttpsUrl("rpc-url", rpcRaw);
   return {
     apkPath,
     buildCommand,
@@ -20060,7 +20085,7 @@ function parseInputs(read) {
     commentOnRelease: parseBoolean("comment-on-release", read("comment-on-release"), true),
     githubToken: optional(read("github-token")),
     portalUrl: portalRaw ? parseHttpsUrl("portal-url", portalRaw) : DEFAULT_PORTAL_URL,
-    rpcUrl: rpcRaw ? parseHttpsUrl("rpc-url", rpcRaw) : void 0,
+    rpcUrl: rpcRaw,
     idempotencyKey: optional(read("idempotency-key"))
   };
 }
@@ -20106,7 +20131,7 @@ function renderReport(input) {
     ["Package", input.packageName && inlineCode(input.packageName)],
     [
       "Version",
-      input.versionName !== void 0 || input.versionCode !== void 0 ? `${input.versionName ?? "?"} (versionCode ${input.versionCode ?? "?"})` : void 0
+      input.versionName !== void 0 || input.versionCode !== void 0 ? `${input.versionName ? inlineCode(input.versionName) : "?"} (versionCode ${input.versionCode ?? "?"})` : void 0
     ],
     ["Portal release", input.releaseId && input.portalUrl ? `[${input.releaseId}](${input.portalUrl})` : void 0],
     ["Release NFT", input.releaseMintAddress && inlineCode(input.releaseMintAddress)],
@@ -20116,20 +20141,28 @@ function renderReport(input) {
     if (value) lines.push(`- **${label}:** ${value}`);
   }
   if (input.error) {
-    const fence = input.error.includes("```") ? "~~~~" : "```";
+    const error2 = input.error.replaceAll(REPORT_START, "").replaceAll(REPORT_END, "").trim();
+    const longestRun = Math.max(0, ...Array.from(error2.matchAll(/`+/g), (m) => m[0].length));
+    const fence = "`".repeat(Math.max(3, longestRun + 1));
     if (lines.at(-1) !== "") lines.push("");
-    lines.push(fence, input.error.trim(), fence);
+    lines.push(fence, error2, fence);
   }
   return [REPORT_START, ...lines, REPORT_END].join("\n");
 }
-function upsertReport(body, report) {
+function currentReport(body) {
+  const start = body.indexOf(REPORT_START);
+  if (start === -1) return void 0;
+  const end = body.indexOf(REPORT_END, start);
+  return end === -1 ? void 0 : body.slice(start, end + REPORT_END.length);
+}
+function updateReleaseBody(body, input) {
   const current = (body ?? "").replace(/\r\n?/g, "\n");
-  const start = current.indexOf(REPORT_START);
-  if (start !== -1) {
-    const end = current.indexOf(REPORT_END, start);
-    if (end !== -1) {
-      return current.slice(0, start) + report + current.slice(end + REPORT_END.length);
-    }
+  const report = renderReport(input);
+  const existing = currentReport(current);
+  if (existing !== void 0) {
+    const alreadySubmitted = input.outcome !== "submitted" && input.versionCode !== void 0 && existing.includes(HEADINGS.submitted) && existing.includes(`(versionCode ${input.versionCode})`);
+    if (alreadySubmitted) return void 0;
+    return current.replace(existing, () => report);
   }
   const trimmed = current.trimEnd();
   return trimmed === "" ? report : `${trimmed}
@@ -20154,7 +20187,8 @@ function parseBadging(output) {
   return {
     packageName,
     versionCode: Number(versionCodeRaw),
-    versionName: field("versionName") ?? ""
+    versionName: field("versionName") ?? "",
+    debuggable: /^application-debuggable\s*$/m.test(output)
   };
 }
 function versionFromTag(tag) {
@@ -20170,6 +20204,9 @@ function checkVersion(apk, context) {
     errors.push(
       `versionCode ${apk.versionCode} has not gone up: the previous release is ${context.previousVersionCode}. Bump versionCode in your build (for Expo, android.versionCode in app.json/app.config) and rebuild.`
     );
+  }
+  if (apk.debuggable) {
+    errors.push("The APK is a debug build (android:debuggable is set). Submit a release build.");
   }
   if (apk.versionName === "") {
     warnings.push("The APK has no versionName.");
@@ -20192,7 +20229,7 @@ function cleanReleaseNotes(body) {
     const end = text.indexOf(REPORT_END, start);
     text = text.slice(0, start) + (end === -1 ? "" : text.slice(end + REPORT_END.length));
   }
-  return text.replace(/<!--[\s\S]*?-->/g, "").replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim();
+  return text.replace(/<!--[\s\S]*?-->/g, "").split("\n").map((line) => line.trimEnd()).join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 function truncate(text, max) {
   const chars = Array.from(text);
@@ -20228,21 +20265,23 @@ function resolveWhatsNew(source, max) {
 
 // src/main.ts
 var CLI_PATH = fileURLToPath(new URL("./dapp-store-cli.js", import.meta.url));
-function maskSecrets(inputs) {
-  const secrets = [
+function secretValues(inputs) {
+  const values = [
     inputs.apiKey,
     inputs.signerKeypair,
     inputs.signing?.keystoreBase64,
     inputs.signing?.keystorePassword,
-    inputs.signing?.keyPassword
+    inputs.signing?.keyPassword,
+    // RPC URLs often embed a provider API key.
+    inputs.rpcUrl
   ];
-  for (const secret of secrets) if (secret) setSecret(secret);
   if (inputs.signerKeypair) {
     try {
-      setSecret(normalizeSignerKeypair(inputs.signerKeypair));
+      values.push(normalizeSignerKeypair(inputs.signerKeypair));
     } catch {
     }
   }
+  return values.filter((v) => !!v);
 }
 function writeSecretFile(dir, name, data) {
   const file = path2.join(dir, name);
@@ -20290,6 +20329,7 @@ async function signApk(bt, apkPath, signing, temp) {
           }
         }
       );
+      rmSync(`${signed}.idsig`, { force: true });
       info(`Signed ${path2.basename(apkPath)} with key alias ${signing.keyAlias} -> ${signed}`);
       return signed;
     } finally {
@@ -20305,6 +20345,11 @@ async function verifySignature(bt, apkPath) {
 ` + result.output.trim().slice(-1e3)
     );
   }
+  if (/certificate DN: .*\bCN=Android Debug\b/.test(result.output)) {
+    throw new Error(
+      `${path2.basename(apkPath)} is signed with the Android debug key. Sign it with your release key: pass that keystore as keystore-base64, keystore-password and key-alias, or set up release signing in your build.`
+    );
+  }
   const digest = /certificate SHA-256 digest:\s*(\S+)/.exec(result.output)?.[1];
   if (digest) {
     info(`Signing certificate SHA-256: ${digest} (must match the key used for your first dApp Store release)`);
@@ -20314,6 +20359,13 @@ async function readApk(bt, apkPath) {
   const output = await runOrThrow(tool(bt, "aapt2"), ["dump", "badging", apkPath]);
   return parseBadging(output);
 }
+var PublishError = class extends Error {
+  constructor(message, partial) {
+    super(message);
+    this.partial = partial;
+  }
+  partial;
+};
 async function publish(inputs, apkPath, whatsNew, temp) {
   const keypair = writeSecretFile(temp, "signer-keypair.json", normalizeSignerKeypair(inputs.signerKeypair));
   try {
@@ -20345,12 +20397,15 @@ async function publish(inputs, apkPath, whatsNew, temp) {
     const succeeded = result.code === 0 && /This app is now in review/.test(result.output);
     if (!succeeded) {
       const message = extractCliError(result.output) ?? `dapp-store CLI exited with code ${result.code}.`;
-      throw new Error(message);
+      throw new PublishError(message, parsePublishOutput(result.output));
     }
     return parsePublishOutput(result.output);
   } finally {
     rmSync(keypair, { force: true });
   }
+}
+function portalReleaseUrl(portalUrl, releaseId) {
+  return releaseId ? `${portalUrl}/dashboard/releases/${encodeURIComponent(releaseId)}` : `${portalUrl}/dashboard`;
 }
 async function main() {
   let inputs;
@@ -20360,13 +20415,15 @@ async function main() {
     setFailed(error2 instanceof Error ? error2.message : String(error2));
     return;
   }
-  maskSecrets(inputs);
+  const secrets = secretValues(inputs);
+  for (const secret of secrets) setSecret(secret);
   const release = releaseFromEvent();
   const workDir = path2.resolve(inputs.workingDirectory);
   const temp = mkdtempSync(path2.join(process.env.RUNNER_TEMP || os5.tmpdir(), "dapp-store-publish-"));
   chmodSync(temp, 448);
   const report = { outcome: "failed", runUrl: runUrl() };
   try {
+    if (inputs.signerKeypair) normalizeSignerKeypair(inputs.signerKeypair);
     if (inputs.buildCommand) await buildApk(inputs.buildCommand, workDir);
     let apkPath = inputs.apkPath ? path2.resolve(workDir, inputs.apkPath) : pickApk(findReleaseApks(workDir), workDir);
     if (!existsSync3(apkPath)) throw new Error(`APK not found: ${apkPath}`);
@@ -20411,22 +20468,31 @@ async function main() {
       report.outcome = "submitted";
       report.releaseId = result.releaseId;
       report.releaseMintAddress = result.releaseMintAddress;
-      report.portalUrl = result.releaseId ? `${inputs.portalUrl}/dashboard/releases/${encodeURIComponent(result.releaseId)}` : `${inputs.portalUrl}/dashboard`;
+      report.portalUrl = portalReleaseUrl(inputs.portalUrl, result.releaseId);
       setOutput("release-id", result.releaseId ?? "");
       setOutput("release-mint-address", result.releaseMintAddress ?? "");
     }
     setOutput("portal-url", report.portalUrl ?? "");
   } catch (error2) {
-    const message = error2 instanceof Error ? error2.message : String(error2);
+    let message = error2 instanceof Error ? error2.message : String(error2);
+    if (error2 instanceof PublishError && error2.partial.releaseId) {
+      report.releaseId = error2.partial.releaseId;
+      report.portalUrl = portalReleaseUrl(inputs.portalUrl, error2.partial.releaseId);
+      setOutput("release-id", error2.partial.releaseId);
+      setOutput("portal-url", report.portalUrl);
+      message += `
+
+The portal had created release ${error2.partial.releaseId} before this failed.`;
+    }
+    if (report.packageName) message = explainFailure(message, report.packageName);
     report.outcome = "failed";
-    report.error = report.packageName ? explainFailure(message, report.packageName) : message;
+    report.error = redact(message, secrets);
     setFailed(report.error);
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }
-  const rendered = renderReport(report);
   try {
-    await summary.addRaw(rendered).write();
+    await summary.addRaw(renderReport(report)).write();
   } catch {
   }
   if (!release) {
@@ -20439,8 +20505,10 @@ async function main() {
     return;
   }
   try {
-    await editReleaseBody(inputs.githubToken, release.id, (body) => upsertReport(body, rendered));
-    info(`Added the result to ${release.htmlUrl}`);
+    const edited = await editReleaseBody(inputs.githubToken, release.id, (body) => updateReleaseBody(body, report));
+    info(
+      edited ? `Added the result to ${release.htmlUrl}` : `Left the release notes alone: they already show versionCode ${report.versionCode} as submitted.`
+    );
   } catch (error2) {
     warning(`Could not update the release: ${error2 instanceof Error ? error2.message : String(error2)}`);
   }

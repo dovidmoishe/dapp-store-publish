@@ -7,10 +7,10 @@ branding:
 
 inputs:
   apk-path:
-    description: Path to the APK, relative to working-directory. Required unless build-command is set; with build-command and no apk-path, the action looks for one release APK under **/build/outputs/apk/.
+    description: Path to the APK, relative to working-directory. Required unless build-command is set; with build-command and no apk-path, the action looks for one release APK under **/build/outputs/apk/**/release/ or build/app/outputs/flutter-apk/.
     required: false
   build-command:
-    description: Shell command (bash) that builds the APK, run in working-directory. For example `./gradlew assembleRelease`.
+    description: Shell command (bash) that builds the APK, run in working-directory, for example `./gradlew assembleRelease`. It runs in the same job as your secrets; to keep third-party build code away from them, build in a separate job and pass apk-path (see the README).
     required: false
   working-directory:
     description: Directory for build-command and relative apk-path.
@@ -45,7 +45,7 @@ inputs:
     description: If set, fail unless the APK's versionCode is greater. The portal does not expose the live versionCode to API clients.
     required: false
   dry-run:
-    description: Build, sign, inspect and validate everything, but do not submit.
+    description: Build, sign, inspect and validate everything (including signer-keypair if given), but do not submit or edit the release.
     required: false
     default: 'false'
   comment-on-release:
@@ -61,7 +61,7 @@ inputs:
     required: false
     default: https://publish.solanamobile.com
   rpc-url:
-    description: Solana RPC URL for the CLI's pre-flight SOL balance check. Defaults to the public mainnet endpoint.
+    description: Solana RPC URL for the CLI's pre-flight SOL balance check. Defaults to the public mainnet endpoint. Treated as a secret, since provider URLs often embed an API key.
     required: false
   idempotency-key:
     description: Passed to the portal so a retried submission is not duplicated. Defaults to a random key per run.

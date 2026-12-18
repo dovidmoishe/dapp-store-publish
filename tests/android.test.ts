@@ -65,6 +65,30 @@ describe('findReleaseApks and pickApk', () => {
     expect(pickApk(found, root)).toBe(found[0]);
   });
 
+  it('ignores a parent folder named "release"', () => {
+    const root = tree(['app/build/outputs/apk/debug/app-debug.apk']);
+    const nested = path.join(root, 'release-app');
+    mkdirSync(path.join(nested, 'app/build/outputs/apk/debug'), { recursive: true });
+    writeFileSync(path.join(nested, 'app/build/outputs/apk/debug/app-debug.apk'), '');
+    expect(findReleaseApks(nested)).toEqual([]);
+  });
+
+  it('finds product flavors', () => {
+    const root = tree(['app/build/outputs/apk/solana/release/app-solana-release.apk']);
+    expect(findReleaseApks(root)).toHaveLength(1);
+  });
+
+  it('finds the Flutter release APK once, not its Gradle copy', () => {
+    const root = tree([
+      'build/app/outputs/flutter-apk/app-release.apk',
+      'build/app/outputs/apk/release/app-release.apk',
+      'build/app/outputs/flutter-apk/app-debug.apk',
+    ]);
+    expect(findReleaseApks(root).map((f) => path.relative(root, f))).toEqual([
+      path.join('build/app/outputs/flutter-apk/app-release.apk'),
+    ]);
+  });
+
   it('prefers a signed APK over an unsigned one', () => {
     const root = tree([
       'app/build/outputs/apk/release/app-release-unsigned.apk',

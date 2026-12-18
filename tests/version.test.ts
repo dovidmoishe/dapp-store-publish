@@ -9,11 +9,25 @@ application-label:'Example'`;
 
 describe('parseBadging', () => {
   it('reads package, versionCode and versionName', () => {
-    expect(parseBadging(BADGING)).toEqual({ packageName: 'finance.example.mobile', versionCode: 42, versionName: '1.4.0' });
+    expect(parseBadging(BADGING)).toEqual({
+      packageName: 'finance.example.mobile',
+      versionCode: 42,
+      versionName: '1.4.0',
+      debuggable: false,
+    });
   });
 
   it('allows a missing versionName', () => {
-    expect(parseBadging("package: name='a.b' versionCode='3'")).toEqual({ packageName: 'a.b', versionCode: 3, versionName: '' });
+    expect(parseBadging("package: name='a.b' versionCode='3'")).toEqual({
+      packageName: 'a.b',
+      versionCode: 3,
+      versionName: '',
+      debuggable: false,
+    });
+  });
+
+  it('spots a debuggable build', () => {
+    expect(parseBadging(`${BADGING}\napplication-debuggable`).debuggable).toBe(true);
   });
 
   it('does not confuse platformBuildVersionName with versionName', () => {
@@ -38,7 +52,7 @@ describe('versionFromTag', () => {
 });
 
 describe('checkVersion', () => {
-  const apk = { packageName: 'a.b', versionCode: 42, versionName: '1.4.0' };
+  const apk = { packageName: 'a.b', versionCode: 42, versionName: '1.4.0', debuggable: false };
 
   it('passes a clean bump', () => {
     expect(checkVersion(apk, { previousVersionCode: 41, tag: 'v1.4.0' })).toEqual({ errors: [], warnings: [] });
@@ -52,6 +66,10 @@ describe('checkVersion', () => {
   it('fails outside the valid range', () => {
     expect(checkVersion({ ...apk, versionCode: 0 }, {}).errors).toHaveLength(1);
     expect(checkVersion({ ...apk, versionCode: 2_100_000_001 }, {}).errors).toHaveLength(1);
+  });
+
+  it('fails a debug build', () => {
+    expect(checkVersion({ ...apk, debuggable: true }, {}).errors[0]).toMatch(/debug build/);
   });
 
   it('warns when the tag and versionName disagree', () => {

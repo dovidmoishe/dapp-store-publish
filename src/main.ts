@@ -7,32 +7,35 @@ import * as core from '@actions/core';
 
 import { findBuildTools, findReleaseApks, pickApk, tool, zipalignArgs, type BuildTools } from './android.js';
 import { explainFailure, extractCliError, parsePublishOutput, type PublishResult } from './cliOutput.js';
+import { redact } from './redact.js';
 import { run, runOrThrow, withoutWorkflowCommands } from './exec.js';
 import { editReleaseBody, releaseFromEvent, runUrl } from './github.js';
 import { normalizeSignerKeypair, parseInputs, type ActionInputs, type SigningInputs } from './inputs.js';
-import { renderReport, upsertReport, type ReportInput } from './report.js';
+import { renderReport, updateReleaseBody, type ReportInput } from './report.js';
 import { checkVersion, parseBadging, type ApkInfo } from './version.js';
 import { resolveWhatsNew } from './whatsNew.js';
 
 const CLI_PATH = fileURLToPath(new URL('./dapp-store-cli.js', import.meta.url));
 
-function maskSecrets(inputs: ActionInputs): void {
-  const secrets = [
+/** Every secret value, including the forms the action derives from them. */
+function secretValues(inputs: ActionInputs): string[] {
+  const values = [
     inputs.apiKey,
     inputs.signerKeypair,
     inputs.signing?.keystoreBase64,
     inputs.signing?.keystorePassword,
     inputs.signing?.keyPassword,
+    // RPC URLs often embed a provider API key.
+    inputs.rpcUrl,
   ];
-  for (const secret of secrets) if (secret) core.setSecret(secret);
-  // Also mask the forms the action derives from them.
   if (inputs.signerKeypair) {
     try {
-      core.setSecret(normalizeSignerKeypair(inputs.signerKeypair));
+      values.push(normalizeSignerKeypair(inputs.signerKeypair));
     } catch {
-      // Reported when the keypair is used.
+      // Reported when the keypair is checked.
     }
   }
+  return values.filter((v): v is string => !!v);
 }
 
 function writeSecretFile(dir: string, name: string, data: string | Buffer): string {
@@ -79,6 +82,8 @@ async function signApk(bt: BuildTools, apkPath: string, signing: SigningInputs, 
           },
         },
       );
+      // apksigner also writes a v4 signature (.idsig) used only for incremental installs.
+      rmSync(`${signed}.idsig`, { force: true });
       core.info(`Signed ${path.basename(apkPath)} with key alias ${signing.keyAlias} -> ${signed}`);
       return signed;
     } finally {
@@ -96,6 +101,13 @@ async function verifySignature(bt: BuildTools, apkPath: string): Promise<void> {
         result.output.trim().slice(-1000),
     );
   }
+  // React Native, Flutter and Expo templates sign release builds with the debug key by default.
+  if (/certificate DN: .*\bCN=Android Debug\b/.test(result.output)) {
+    throw new Error(
+      `${path.basename(apkPath)} is signed with the Android debug key. Sign it with your release key: ` +
+        'pass that keystore as keystore-base64, keystore-password and key-alias, or set up release signing in your build.',
+    );
+  }
   const digest = /certificate SHA-256 digest:\s*(\S+)/.exec(result.output)?.[1];
   if (digest) {
     core.info(`Signing certificate SHA-256: ${digest} (must match the key used for your first dApp Store release)`);
@@ -105,6 +117,16 @@ async function verifySignature(bt: BuildTools, apkPath: string): Promise<void> {
 async function readApk(bt: BuildTools, apkPath: string): Promise<ApkInfo> {
   const output = await runOrThrow(tool(bt, 'aapt2'), ['dump', 'badging', apkPath]);
   return parseBadging(output);
+}
+
+/** A failed submission, with whatever identifiers the CLI printed before it failed. */
+class PublishError extends Error {
+  constructor(
+    message: string,
+    readonly partial: PublishResult,
+  ) {
+    super(message);
+  }
 }
 
 async function publish(
@@ -142,12 +164,16 @@ async function publish(
     const succeeded = result.code === 0 && /This app is now in review/.test(result.output);
     if (!succeeded) {
       const message = extractCliError(result.output) ?? `dapp-store CLI exited with code ${result.code}.`;
-      throw new Error(message);
+      throw new PublishError(message, parsePublishOutput(result.output));
     }
     return parsePublishOutput(result.output);
   } finally {
     rmSync(keypair, { force: true });
   }
+}
+
+function portalReleaseUrl(portalUrl: string, releaseId: string | undefined): string {
+  return releaseId ? `${portalUrl}/dashboard/releases/${encodeURIComponent(releaseId)}` : `${portalUrl}/dashboard`;
 }
 
 export async function main(): Promise<void> {
@@ -158,7 +184,8 @@ export async function main(): Promise<void> {
     core.setFailed(error instanceof Error ? error.message : String(error));
     return;
   }
-  maskSecrets(inputs);
+  const secrets = secretValues(inputs);
+  for (const secret of secrets) core.setSecret(secret);
 
   const release = releaseFromEvent();
   const workDir = path.resolve(inputs.workingDirectory);
@@ -167,6 +194,8 @@ export async function main(): Promise<void> {
 
   const report: ReportInput = { outcome: 'failed', runUrl: runUrl() };
   try {
+    // Check the keypair up front, so a dry run catches a bad secret too.
+    if (inputs.signerKeypair) normalizeSignerKeypair(inputs.signerKeypair);
     if (inputs.buildCommand) await buildApk(inputs.buildCommand, workDir);
 
     let apkPath = inputs.apkPath
@@ -219,25 +248,32 @@ export async function main(): Promise<void> {
       report.outcome = 'submitted';
       report.releaseId = result.releaseId;
       report.releaseMintAddress = result.releaseMintAddress;
-      report.portalUrl = result.releaseId
-        ? `${inputs.portalUrl}/dashboard/releases/${encodeURIComponent(result.releaseId)}`
-        : `${inputs.portalUrl}/dashboard`;
+      report.portalUrl = portalReleaseUrl(inputs.portalUrl, result.releaseId);
       core.setOutput('release-id', result.releaseId ?? '');
       core.setOutput('release-mint-address', result.releaseMintAddress ?? '');
     }
     core.setOutput('portal-url', report.portalUrl ?? '');
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    let message = error instanceof Error ? error.message : String(error);
+    if (error instanceof PublishError && error.partial.releaseId) {
+      // Lets the user find the half-finished release, or run `dapp-store resume --release-id`.
+      report.releaseId = error.partial.releaseId;
+      report.portalUrl = portalReleaseUrl(inputs.portalUrl, error.partial.releaseId);
+      core.setOutput('release-id', error.partial.releaseId);
+      core.setOutput('portal-url', report.portalUrl);
+      message += `\n\nThe portal had created release ${error.partial.releaseId} before this failed.`;
+    }
+    if (report.packageName) message = explainFailure(message, report.packageName);
     report.outcome = 'failed';
-    report.error = report.packageName ? explainFailure(message, report.packageName) : message;
+    // The release body and job summary are not masked like the log is.
+    report.error = redact(message, secrets);
     core.setFailed(report.error);
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }
 
-  const rendered = renderReport(report);
   try {
-    await core.summary.addRaw(rendered).write();
+    await core.summary.addRaw(renderReport(report)).write();
   } catch {
     // No job summary outside GitHub Actions.
   }
@@ -252,8 +288,12 @@ export async function main(): Promise<void> {
     return;
   }
   try {
-    await editReleaseBody(inputs.githubToken, release.id, (body) => upsertReport(body, rendered));
-    core.info(`Added the result to ${release.htmlUrl}`);
+    const edited = await editReleaseBody(inputs.githubToken, release.id, (body) => updateReleaseBody(body, report));
+    core.info(
+      edited
+        ? `Added the result to ${release.htmlUrl}`
+        : `Left the release notes alone: they already show versionCode ${report.versionCode} as submitted.`,
+    );
   } catch (error) {
     core.warning(`Could not update the release: ${error instanceof Error ? error.message : String(error)}`);
   }

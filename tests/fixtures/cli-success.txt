@@ -4,7 +4,7 @@ Verbose: Publication session ID: pub_01JH8XQ3
 Verbose: Ingestion session ID: ing_01JH8XQ1
 Verbose: Release transaction signature: 5Nf2v9tP
 Verbose: Ticket ID: 31337
-Publishing version: Publication workflow completed
+Publishing version: completed
 
  ┌────────────────────── Version publication completed ──────────────────────┐
  │                                                                           │

@@ -15,13 +15,22 @@ export interface RunResult {
   output: string;
 }
 
+// Credentials the runner gives JavaScript actions but not ordinary `run:` steps:
+// the Actions runtime/cache/artifact token and, with `id-token: write`, the
+// OIDC token request.
+const RUNNER_CREDENTIALS = /^ACTIONS_(?:RUNTIME_TOKEN|RUNTIME_URL|CACHE_URL|RESULTS_URL|ID_TOKEN_REQUEST_TOKEN|ID_TOKEN_REQUEST_URL)$/i;
+
 /**
  * The runner passes every action input, secrets included, as an `INPUT_*`
- * variable. Child processes (a project's build, SDK tools, the CLI) never need
- * them, so they don't get them.
+ * variable. Child processes (a project's build, SDK tools, the CLI) need
+ * neither those nor the runner's credentials, so they don't get them. This
+ * stops accidental exposure; it does not sandbox code that runs as the same
+ * user (see the README on building in a separate job).
  */
 export function withoutActionInputs(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  return Object.fromEntries(Object.entries(env).filter(([key]) => !key.toUpperCase().startsWith('INPUT_')));
+  return Object.fromEntries(
+    Object.entries(env).filter(([key]) => !key.toUpperCase().startsWith('INPUT_') && !RUNNER_CREDENTIALS.test(key)),
+  );
 }
 
 /** Runs `block` with workflow commands in log output disabled. */

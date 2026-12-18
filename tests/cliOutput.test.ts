@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { explainFailure, extractCliError, parsePublishOutput } from '../src/cliOutput.js';
 
 // Rendered by dapp-store-cli 1.0.1 itself (its own boxen and summary code).
-// The failure fixtures are real runs; the identifiers in cli-success.txt are made up.
+// The failure fixtures are real runs; cli-wrapped-error.txt and the identifiers
+// in cli-success.txt are made up but rendered by the CLI's own code.
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
 
 describe('parsePublishOutput', () => {
@@ -20,6 +21,15 @@ describe('parsePublishOutput', () => {
 
   it('ignores ANSI colour codes', () => {
     expect(parsePublishOutput('\x1b[36mVerbose: Release ID: abc\x1b[39m').releaseId).toBe('abc');
+  });
+
+  it('drops values that are not plain identifiers or addresses', () => {
+    const out = [
+      'Verbose: Release ID: [click](https://evil.example)',
+      'Release mint address: not-base58-0OIl',
+      'Ticket ID: 42',
+    ].join('\n');
+    expect(parsePublishOutput(out)).toEqual({ ticketId: '42' });
   });
 
   it('returns nothing for a failed run', () => {
@@ -38,16 +48,25 @@ describe('extractCliError', () => {
     expect(extractCliError(fixture('cli-bad-keypair.txt'))).toBe('Failed to load the signer keypair.');
   });
 
+  it('rejoins words and URLs that boxen hard-wrapped', () => {
+    expect(extractCliError(fixture('cli-wrapped-error.txt'))).toBe(
+      'publication.getPublicationSession: Release failed. See ' +
+        'https://publish.solanamobile.com/dashboard/apps/0123456789abcdef0123456789abcdef01234567/releases for details.\n' +
+        'Cleanup also failed for release rel_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123.',
+    );
+  });
+
   it('keeps paragraph breaks', () => {
+    // Same geometry as boxen: border, 3 columns of padding, 24-column text area.
     const out = [
-      '┌──── Error ────┐',
-      '│               │',
-      '│   First part  │',
-      '│   continues.  │',
-      '│               │',
-      '│   Second.     │',
-      '│               │',
-      '└───────────────┘',
+      '┌─────────── Error ────────────┐',
+      '│                              │',
+      '│   First part                 │',
+      '│   continues.                 │',
+      '│                              │',
+      '│   Second.                    │',
+      '│                              │',
+      '└──────────────────────────────┘',
     ].join('\n');
     expect(extractCliError(out)).toBe('First part continues.\nSecond.');
   });
