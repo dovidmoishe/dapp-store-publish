@@ -19854,11 +19854,26 @@ ${firstPublishHint(packageName)}` : message;
 
 // src/exec.ts
 import { spawn } from "node:child_process";
+import { randomUUID as randomUUID2 } from "node:crypto";
+function withoutActionInputs(env) {
+  return Object.fromEntries(Object.entries(env).filter(([key]) => !key.toUpperCase().startsWith("INPUT_")));
+}
+async function withoutWorkflowCommands(block) {
+  const token = randomUUID2();
+  process.stdout.write(`::stop-commands::${token}
+`);
+  try {
+    return await block();
+  } finally {
+    process.stdout.write(`::${token}::
+`);
+  }
+}
 function run(command, args, options = {}) {
-  return new Promise((resolve, reject) => {
+  const spawnIt = () => new Promise((resolve, reject) => {
     const child = spawn(command, args, {
       cwd: options.cwd,
-      env: options.env ?? process.env,
+      env: withoutActionInputs(options.env ?? process.env),
       stdio: ["ignore", "pipe", "pipe"]
     });
     const chunks = [];
@@ -19873,6 +19888,7 @@ function run(command, args, options = {}) {
       resolve({ code: code ?? 1, output: Buffer.concat(chunks).toString("utf8") });
     });
   });
+  return options.stream && options.stopCommands ? withoutWorkflowCommands(spawnIt) : spawnIt();
 }
 async function runOrThrow(command, args, options = {}) {
   const result = await run(command, args, options);
@@ -20221,6 +20237,12 @@ function maskSecrets(inputs) {
     inputs.signing?.keyPassword
   ];
   for (const secret of secrets) if (secret) setSecret(secret);
+  if (inputs.signerKeypair) {
+    try {
+      setSecret(normalizeSignerKeypair(inputs.signerKeypair));
+    } catch {
+    }
+  }
 }
 function writeSecretFile(dir, name, data) {
   const file = path2.join(dir, name);
@@ -20309,18 +20331,16 @@ async function publish(inputs, apkPath, whatsNew, temp) {
     ];
     if (inputs.rpcUrl) args.push("--rpc-url", inputs.rpcUrl);
     if (inputs.idempotencyKey) args.push("--idempotency-key", inputs.idempotencyKey);
-    const env = Object.fromEntries(
-      Object.entries(process.env).filter(([key]) => !key.startsWith("INPUT_"))
-    );
-    Object.assign(env, {
+    const env = {
+      ...process.env,
       DAPP_STORE_API_KEY: inputs.apiKey,
       NO_COLOR: "1",
       FORCE_COLOR: "0",
       NODE_NO_WARNINGS: "1"
-    });
+    };
     const result = await group(
       "Submit to the dApp Store",
-      () => run(process.execPath, args, { cwd: temp, env, stream: true })
+      () => run(process.execPath, args, { cwd: temp, env, stream: true, stopCommands: true })
     );
     const succeeded = result.code === 0 && /This app is now in review/.test(result.output);
     if (!succeeded) {
@@ -20380,7 +20400,7 @@ async function main() {
       warning(`"What's new" was cut to ${inputs.whatsNewMaxLength} characters.`);
     }
     startGroup(`What's new (from ${whatsNew.source}, ${Array.from(whatsNew.text).length} chars)`);
-    info(whatsNew.text);
+    await withoutWorkflowCommands(async () => info(whatsNew.text));
     endGroup();
     if (inputs.dryRun) {
       report.outcome = "dry-run";

@@ -1,10 +1,13 @@
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 
 export interface RunOptions {
   cwd?: string;
   env?: NodeJS.ProcessEnv;
   /** Echo output to the job log as it arrives. */
   stream?: boolean;
+  /** While streaming, stop the runner from acting on `::workflow commands::` in the output. */
+  stopCommands?: boolean;
 }
 
 export interface RunResult {
@@ -12,26 +15,48 @@ export interface RunResult {
   output: string;
 }
 
+/**
+ * The runner passes every action input, secrets included, as an `INPUT_*`
+ * variable. Child processes (a project's build, SDK tools, the CLI) never need
+ * them, so they don't get them.
+ */
+export function withoutActionInputs(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return Object.fromEntries(Object.entries(env).filter(([key]) => !key.toUpperCase().startsWith('INPUT_')));
+}
+
+/** Runs `block` with workflow commands in log output disabled. */
+export async function withoutWorkflowCommands<T>(block: () => Promise<T>): Promise<T> {
+  const token = randomUUID();
+  process.stdout.write(`::stop-commands::${token}\n`);
+  try {
+    return await block();
+  } finally {
+    process.stdout.write(`::${token}::\n`);
+  }
+}
+
 /** Runs a program without a shell and returns its exit code and combined output. */
 export function run(command: string, args: string[], options: RunOptions = {}): Promise<RunResult> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, args, {
-      cwd: options.cwd,
-      env: options.env ?? process.env,
-      stdio: ['ignore', 'pipe', 'pipe'],
+  const spawnIt = () =>
+    new Promise<RunResult>((resolve, reject) => {
+      const child = spawn(command, args, {
+        cwd: options.cwd,
+        env: withoutActionInputs(options.env ?? process.env),
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      const chunks: Buffer[] = [];
+      const collect = (target: NodeJS.WriteStream) => (chunk: Buffer) => {
+        chunks.push(chunk);
+        if (options.stream) target.write(chunk);
+      };
+      child.stdout.on('data', collect(process.stdout));
+      child.stderr.on('data', collect(process.stderr));
+      child.on('error', reject);
+      child.on('close', (code) => {
+        resolve({ code: code ?? 1, output: Buffer.concat(chunks).toString('utf8') });
+      });
     });
-    const chunks: Buffer[] = [];
-    const collect = (target: NodeJS.WriteStream) => (chunk: Buffer) => {
-      chunks.push(chunk);
-      if (options.stream) target.write(chunk);
-    };
-    child.stdout.on('data', collect(process.stdout));
-    child.stderr.on('data', collect(process.stderr));
-    child.on('error', reject);
-    child.on('close', (code) => {
-      resolve({ code: code ?? 1, output: Buffer.concat(chunks).toString('utf8') });
-    });
-  });
+  return options.stream && options.stopCommands ? withoutWorkflowCommands(spawnIt) : spawnIt();
 }
 
 export async function runOrThrow(command: string, args: string[], options: RunOptions = {}): Promise<string> {

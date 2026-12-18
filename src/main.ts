@@ -7,7 +7,7 @@ import * as core from '@actions/core';
 
 import { findBuildTools, findReleaseApks, pickApk, tool, zipalignArgs, type BuildTools } from './android.js';
 import { explainFailure, extractCliError, parsePublishOutput, type PublishResult } from './cliOutput.js';
-import { run, runOrThrow } from './exec.js';
+import { run, runOrThrow, withoutWorkflowCommands } from './exec.js';
 import { editReleaseBody, releaseFromEvent, runUrl } from './github.js';
 import { normalizeSignerKeypair, parseInputs, type ActionInputs, type SigningInputs } from './inputs.js';
 import { renderReport, upsertReport, type ReportInput } from './report.js';
@@ -25,6 +25,14 @@ function maskSecrets(inputs: ActionInputs): void {
     inputs.signing?.keyPassword,
   ];
   for (const secret of secrets) if (secret) core.setSecret(secret);
+  // Also mask the forms the action derives from them.
+  if (inputs.signerKeypair) {
+    try {
+      core.setSecret(normalizeSignerKeypair(inputs.signerKeypair));
+    } catch {
+      // Reported when the keypair is used.
+    }
+  }
 }
 
 function writeSecretFile(dir: string, name: string, data: string | Buffer): string {
@@ -118,20 +126,18 @@ async function publish(
     if (inputs.rpcUrl) args.push('--rpc-url', inputs.rpcUrl);
     if (inputs.idempotencyKey) args.push('--idempotency-key', inputs.idempotencyKey);
 
-    // Keep the action's inputs (and their secrets) out of the CLI's environment,
-    // and run it from the temp dir so it does not load a .env from the repo.
-    const env: NodeJS.ProcessEnv = Object.fromEntries(
-      Object.entries(process.env).filter(([key]) => !key.startsWith('INPUT_')),
-    );
-    Object.assign(env, {
+    const env = {
+      ...process.env,
       DAPP_STORE_API_KEY: inputs.apiKey,
       NO_COLOR: '1',
       FORCE_COLOR: '0',
       NODE_NO_WARNINGS: '1',
-    });
+    };
 
+    // Run from the temp dir so the CLI does not load a .env from the repo, and
+    // don't let text from the portal act as workflow commands.
     const result = await core.group('Submit to the dApp Store', () =>
-      run(process.execPath, args, { cwd: temp, env, stream: true }),
+      run(process.execPath, args, { cwd: temp, env, stream: true, stopCommands: true }),
     );
     const succeeded = result.code === 0 && /This app is now in review/.test(result.output);
     if (!succeeded) {
@@ -201,7 +207,7 @@ export async function main(): Promise<void> {
       core.warning(`"What's new" was cut to ${inputs.whatsNewMaxLength} characters.`);
     }
     core.startGroup(`What's new (from ${whatsNew.source}, ${Array.from(whatsNew.text).length} chars)`);
-    core.info(whatsNew.text);
+    await withoutWorkflowCommands(async () => core.info(whatsNew.text));
     core.endGroup();
 
     if (inputs.dryRun) {
