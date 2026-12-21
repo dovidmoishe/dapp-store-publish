@@ -10,6 +10,8 @@ One step in your release workflow:
 4. submits it to the dApp Store publisher portal, with the release notes as "What's new",
 5. adds the result to the GitHub release notes and the job summary.
 
+**Docs and step-by-step setup: https://dovidmoishe.github.io/dapp-store-publish/**
+
 It drives Solana Mobile's official [`dapp-store` CLI](https://github.com/solana-mobile/dapp-publishing) (`@solana-mobile/dapp-store-cli`, pinned to 1.0.1 and bundled into `dist/`, so nothing is installed at run time).
 
 ```yaml

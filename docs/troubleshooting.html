@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <title>Troubleshooting · dapp-store-publish</title>
+  <meta name="description" content="Common errors and how to fix them.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <a class="brand" href="./">dapp-store-publish<small>GitHub Action for the Solana dApp Store</small></a>
+      <nav aria-label="Docs">
+        <ol>
+        <li><a href="./">Overview</a></li>
+        <li><a href="setup.html">Set it up</a></li>
+        <li><a href="workflows.html">Workflows</a></li>
+        <li><a href="releasing.html">Ship a release</a></li>
+        <li><a href="reference.html">Inputs and outputs</a></li>
+        <li><a href="troubleshooting.html" aria-current="page">Troubleshooting</a></li>
+        <li><a href="security.html">Security</a></li>
+        </ol>
+      </nav>
+      <div class="external">
+        <nav aria-label="Links">
+          <ol>
+            <li><a href="https://github.com/dovidmoishe/dapp-store-publish">GitHub repository</a></li>
+            <li><a href="https://publish.solanamobile.com">Publisher portal</a></li>
+            <li><a href="https://docs.solanamobile.com/dapp-store">Solana Mobile docs</a></li>
+          </ol>
+        </nav>
+      </div>
+    </aside>
+    <main>
+<h1>Troubleshooting</h1>
+<p class="lead">The error is in the ❌ block on your release, and in the run's log. Find it below.</p>
+
+<h2 id="app-missing">"The portal could not match package … to an existing app"</h2>
+<p>The app isn't on the dApp Store yet, or its package name differs from your APK's. Do the <a href="setup.html#first-release">first release by hand</a>, then re-run. Check that <code>applicationId</code> in your build matches the listing exactly.</p>
+
+<h2 id="no-sol">"Signer … has 0.000000 SOL, but publishing needs at least 0.016000 SOL"</h2>
+<p>The publishing wallet is empty or low. Send it some SOL on <strong>mainnet</strong> (about 0.05 covers three releases) and re-run. The address in the message is the one to fund.</p>
+
+<h2 id="bad-keypair">"<code>signer-keypair</code> is not a valid keypair"</h2>
+<p>The <code>DAPP_STORE_SIGNER_KEYPAIR</code> secret should be the whole contents of the keypair file: a JSON array of 64 numbers, starting with <code>[</code> and ending with <code>]</code>. A wallet address or a seed phrase won't work. A base58 private-key string exported from a wallet app isn't accepted; use a keypair file made with <code>solana-keygen</code>, as in <a href="setup.html#wallet">setup</a>.</p>
+
+<h2 id="debug-key">"… is signed with the Android debug key"</h2>
+<p>Expo, React Native and Flutter sign release builds with the debug key unless you set up signing. Pass your release keystore to the action (<code>keystore-base64</code>, <code>keystore-password</code>, <code>key-alias</code>) and it signs over the debug signature. See <a href="setup.html#keystore">Encode your keystore</a>.</p>
+
+<h2 id="unsigned">"… is not signed or its signature is invalid"</h2>
+<p>The APK has no signature. Pass the keystore inputs so the action signs it, or set up release signing in your build.</p>
+
+<h2 id="debuggable">"The APK is a debug build"</h2>
+<p>You uploaded a debug APK. Build with <code>assembleRelease</code> (or <code>flutter build apk --release</code>), and check that your artifact path points at the <code>release</code> folder.</p>
+
+<h2 id="version">"versionCode … has not gone up"</h2>
+<p>Raise <code>versionCode</code> in your app (<code>build.gradle</code>, <code>android.versionCode</code> in <code>app.json</code>, or the number after <code>+</code> in <code>pubspec.yaml</code>), commit, and make a new release. A re-run would build the same version again.</p>
+<p>If the portal rejects the version, the live release already uses that versionCode or a higher one.</p>
+
+<h2 id="signature-mismatch">The portal says the signature doesn't match</h2>
+<p>Updates must be signed with the same key as your first release. Compare the "Signing certificate SHA-256" line in the run's log with the certificate of the APK you uploaded first:</p>
+<pre><code>apksigner verify --print-certs first-release.apk</code></pre>
+
+<h2 id="permissions">"Could not update the release" or a 403 from the GitHub API</h2>
+<p>The submission itself went through; only the note on the release failed. Give the publish job <code>permissions: contents: write</code>, or set <code>comment-on-release: false</code>.</p>
+
+<h2 id="no-apk">"APK not found", "No release APK found" or "Found several release APKs"</h2>
+<p>Point <code>apk-path</code> at the file. With the two-job setup, it's the path inside the <code>path:</code> folder of the download step, for example <code>apk/app-release.apk</code>. Add <code>- run: ls -R apk</code> before the action to see what was downloaded.</p>
+
+<h2 id="build-tools">"Android SDK build-tools not found"</h2>
+<p>The runner has no Android SDK. GitHub's <code>ubuntu-*</code> runners include one. On another runner, add <code>android-actions/setup-android</code> before the action.</p>
+
+<h2 id="whats-new">"No "what's new" text"</h2>
+<p>The release has no notes and no title, or the workflow didn't start from a release. Write release notes, or set the <code>whats-new</code> input.</p>
+
+<h2 id="waiting">The run is stuck on "Waiting"</h2>
+<p>That's your <code>dapp-store</code> environment asking for approval. Open the run and click <strong>Review deployments</strong>.</p>
+<p>If it says the tag isn't allowed to deploy, the release's tag doesn't match the environment's deployment rule, for example <code>v*</code>.</p>
+
+<h2 id="other">Something else</h2>
+<p>Re-run with <a href="https://docs.github.com/en/actions/monitoring-and-troubleshooting-workflows/troubleshooting-workflows/enabling-debug-logging">debug logging</a> on, and <a href="https://github.com/dovidmoishe/dapp-store-publish/issues/new">open an issue</a> with the error. Remove anything private first. The action never prints your secrets, but your own build steps might.</p>
+      <nav class="pager" aria-label="Pages"><a class="prev" href="reference.html"><small>← Previous</small>Inputs and outputs</a><a class="next" href="security.html"><small>Next →</small>Security</a></nav>
+      <footer>MIT licensed. Not affiliated with Solana Mobile. <a href="https://github.com/dovidmoishe/dapp-store-publish/edit/main/docs/troubleshooting.html">Edit this page</a></footer>
+    </main>
+  </div>
+  <script src="site.js"></script>
+</body>
+</html>

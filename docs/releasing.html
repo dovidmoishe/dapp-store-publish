@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <title>Ship a release · dapp-store-publish</title>
+  <meta name="description" content="What to do for each release, and what you will see.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <a class="brand" href="./">dapp-store-publish<small>GitHub Action for the Solana dApp Store</small></a>
+      <nav aria-label="Docs">
+        <ol>
+        <li><a href="./">Overview</a></li>
+        <li><a href="setup.html">Set it up</a></li>
+        <li><a href="workflows.html">Workflows</a></li>
+        <li><a href="releasing.html" aria-current="page">Ship a release</a></li>
+        <li><a href="reference.html">Inputs and outputs</a></li>
+        <li><a href="troubleshooting.html">Troubleshooting</a></li>
+        <li><a href="security.html">Security</a></li>
+        </ol>
+      </nav>
+      <div class="external">
+        <nav aria-label="Links">
+          <ol>
+            <li><a href="https://github.com/dovidmoishe/dapp-store-publish">GitHub repository</a></li>
+            <li><a href="https://publish.solanamobile.com">Publisher portal</a></li>
+            <li><a href="https://docs.solanamobile.com/dapp-store">Solana Mobile docs</a></li>
+          </ol>
+        </nav>
+      </div>
+    </aside>
+    <main>
+<h1>Ship a release</h1>
+<p class="lead">Once you're <a href="setup.html">set up</a>, each update takes three steps.</p>
+
+<ol class="steps">
+  <li><strong>Raise the version.</strong> Increase <code>versionCode</code> and update <code>versionName</code> in your app: <code>build.gradle</code>, <code>app.json</code> for Expo, or <code>pubspec.yaml</code> for Flutter. Commit and push.</li>
+  <li><strong>Publish a GitHub release.</strong> Go to <strong>Releases → Draft a new release</strong>, create a tag such as <code>v1.4.0</code>, and write what changed. Those notes become "What's new" in the dApp Store.</li>
+  <li><strong>Approve the run</strong>, if you turned on required reviewers. Open the run under <strong>Actions</strong> and click <strong>Review deployments</strong>.</li>
+</ol>
+<p>That's it. The submission goes into Solana Mobile's review queue, the same as one you'd upload by hand.</p>
+
+<h2 id="what-you-see">What you'll see</h2>
+<p>When the run finishes, the action adds a short block to the end of your release notes:</p>
+<div class="table-wrap"><table>
+  <thead><tr><th scope="col">Result</th><th scope="col">Meaning</th></tr></thead>
+  <tbody>
+    <tr><td>✅ Submitted to the Solana dApp Store for review</td><td>The update is in review. The block links to the release in the portal and shows the release NFT address.</td></tr>
+    <tr><td>❌ Solana dApp Store submission failed</td><td>Something went wrong. The block shows the error; see <a href="troubleshooting.html">Troubleshooting</a>.</td></tr>
+  </tbody>
+</table></div>
+<p>The same summary appears on the workflow run's page. The block also lists the package, version, and a link to the run.</p>
+<p>If you'd rather keep your release notes untouched, set <code>comment-on-release: false</code>. You can also drop <code>contents: write</code> then.</p>
+
+<h2 id="whats-new">The "What's new" text</h2>
+<ul>
+  <li>By default it's your release notes. If they're empty, the release title is used.</li>
+  <li>To write it yourself, set <code>whats-new</code>, for example from a file or a previous step's output.</li>
+  <li>HTML comments are removed. Text over 4,000 characters is cut at a word break and ends in "…"; change the limit with <code>whats-new-max-length</code>.</li>
+</ul>
+
+<h2 id="rerun">Re-running</h2>
+<p>If a run fails, fix the cause and click <strong>Re-run jobs</strong>. The result block in the release notes is replaced, not duplicated.</p>
+<p>If an earlier run already submitted this versionCode successfully, a failed re-run keeps the ✅ instead of replacing it with ❌.</p>
+<p>To retry after the portal had already created the release, look for the <code>release-id</code> in the failed run. The action records it even on failure, so you can find that release in the portal.</p>
+
+<h2 id="versions">Version checks</h2>
+<p>The action reads the version from the APK itself, not from your tag, and checks that:</p>
+<ul>
+  <li><code>versionCode</code> is a valid number between 1 and 2,100,000,000;</li>
+  <li>it's higher than <code>previous-version-code</code>, if you set that input;</li>
+  <li><code>versionName</code> matches the tag. This is only a warning, so <code>v1.4.0</code> and <code>1.4.0</code> both match.</li>
+</ul>
+<p>The portal doesn't let API keys read the live version, so the action can't check that versionCode went up unless you set <code>previous-version-code</code>. The portal itself rejects an update that hasn't gone up.</p>
+      <nav class="pager" aria-label="Pages"><a class="prev" href="workflows.html"><small>← Previous</small>Workflows</a><a class="next" href="reference.html"><small>Next →</small>Inputs and outputs</a></nav>
+      <footer>MIT licensed. Not affiliated with Solana Mobile. <a href="https://github.com/dovidmoishe/dapp-store-publish/edit/main/docs/releasing.html">Edit this page</a></footer>
+    </main>
+  </div>
+  <script src="site.js"></script>
+</body>
+</html>
