@@ -131,15 +131,7 @@ jobs:
 - Set `android.versionCode` in `app.json` or `app.config.*`, and raise it for every release.
 - In a monorepo with the lockfile at the root, point `cache-dependency-path` there.
 
-**With `eas build --local`:** use an EAS profile that outputs an APK (`"android": { "buildType": "apk" }`), and replace the prebuild and Gradle steps with:
-
-```yaml
-- run: npx eas-cli@<version> build --platform android --profile dapp-store --local --non-interactive --output dapp-store.apk
-  env:
-    EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-```
-
-Upload `apps/mobile/dapp-store.apk` and remove the keystore lines from the publish job. EAS signs with its managed credentials, which must be the same key as your first release. That build job then holds your signing key.
+**Building with EAS?** See [EAS Build](/docs/eas): EAS builds and signs the APK, and you skip the keystore secrets.
 
 </Tab>
 <Tab value="Flutter">

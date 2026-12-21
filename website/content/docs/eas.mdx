@@ -1,0 +1,167 @@
+---
+title: EAS Build
+description: Build with EAS, keep your signing key in EAS, and publish the signed APK.
+---
+
+If your team builds with [EAS](https://docs.expo.dev/build/introduction/), keep doing that. EAS builds and signs the APK with the credentials it already manages, and this action takes it from there. You don't need the keystore inputs: the APK arrives signed.
+
+There are two ways to run it:
+
+- **Build on release:** publishing a GitHub release starts an EAS build of that commit, then submits it.
+- **Publish a tested build:** you build with EAS first, and test it. Publishing a GitHub release on the same commit submits **that exact build**, without rebuilding.
+
+## Set up
+
+<Steps>
+<Step>
+
+### Add an APK profile
+
+The dApp Store takes APKs, and EAS builds AABs for production by default. Add a profile to `eas.json`:
+
+```json title="eas.json"
+{
+  "build": {
+    "dapp-store": {
+      "extends": "production",
+      "android": { "buildType": "apk" }
+    }
+  }
+}
+```
+
+With `"appVersionSource": "remote"` and `"autoIncrement": true`, EAS raises `versionCode` for every build, so you never bump it by hand.
+
+</Step>
+<Step>
+
+### Add an Expo token
+
+Create an [Expo access token](https://docs.expo.dev/accounts/programmatic-access/), ideally for a robot user. In GitHub, create a second environment named `eas`, add the token as `EXPO_TOKEN`, and allow only your release tags (`v*`) in its deployment rules.
+
+<Callout type="warn" title="Keep it apart from your store secrets">
+  The token can start builds signed with your release key, so treat it like that key. It goes in its own environment because the job that uses it also installs your npm packages. Your API key and wallet stay in `dapp-store`, which never runs your project's code.
+</Callout>
+
+</Step>
+<Step>
+
+### Do the rest of the setup
+
+Set up the `dapp-store` environment as in [Set it up](/docs/setup), without the four `ANDROID_*` secrets.
+
+</Step>
+</Steps>
+
+## Workflows
+
+<Tabs items={['Build on release', 'Publish a tested build']}>
+<Tab value="Build on release">
+
+```yaml title=".github/workflows/publish-dapp-store.yml"
+name: Publish to dApp Store
+
+on:
+  release:
+    types: [published]
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120 # includes time in the EAS queue
+    environment: eas # holds EXPO_TOKEN, apart from your store secrets
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build on EAS
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: npx --yes eas-cli@28.0.0 build --platform android --profile dapp-store --non-interactive --json > "$RUNNER_TEMP/builds.json"
+      - name: Download the APK
+        run: |
+          url="$(jq -r '.[0].artifacts.buildUrl // empty' "$RUNNER_TEMP/builds.json")"
+          if [[ "$url" != https://*.apk ]]; then
+            echo '::error::The EAS build has no APK. Set "android": { "buildType": "apk" } in the dapp-store profile.'
+            exit 1
+          fi
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/app.apk" "$url"
+          jq -r '.[0] | "EAS build `\(.id)`: profile \(.buildProfile), version \(.appVersion) (\(.appBuildVersion)), commit `\(.gitCommitHash)`"' \
+            "$RUNNER_TEMP/builds.json" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: apk
+          path: ${{ runner.temp }}/app.apk
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment: dapp-store
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: apk
+          path: apk
+      - uses: dovidmoishe/dapp-store-publish@<commit-sha>
+        with:
+          apk-path: apk/app.apk
+          api-key: ${{ secrets.DAPP_STORE_API_KEY }}
+          signer-keypair: ${{ secrets.DAPP_STORE_SIGNER_KEYPAIR }}
+```
+
+EAS queues builds, so the build job allows up to two hours. The workflow fails if the build fails or has no APK.
+
+</Tab>
+<Tab value="Publish a tested build">
+
+Use the same workflow, but replace the **Build on EAS** step with this one. It finds the newest finished `dapp-store` build of the release's commit.
+
+```yaml
+- name: Find the EAS build of this commit
+  env:
+    EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+  run: |
+    npx --yes eas-cli@28.0.0 build:list --platform android --status finished --build-profile dapp-store \
+      --git-commit-hash "$GITHUB_SHA" --limit 1 --non-interactive --json > "$RUNNER_TEMP/builds.json"
+    if [[ "$(jq length "$RUNNER_TEMP/builds.json")" == 0 ]]; then
+      echo "::error::No finished dapp-store EAS build for commit $GITHUB_SHA. Build it first: eas build -p android --profile dapp-store"
+      exit 1
+    fi
+```
+
+The flow is:
+
+1. Build the commit you want to ship: `eas build -p android --profile dapp-store`.
+2. Test that build. Install it from expo.dev or with `eas build:run`.
+3. Publish a GitHub release on the same commit.
+
+The job summary records the EAS build ID, profile, version and commit, so you can trace every submission back to the build you tested.
+
+</Tab>
+</Tabs>
+
+## Notes
+
+- **Signing key:** EAS signs with the keystore it manages for your app. That must be the key your first dApp Store release used; the action prints the certificate's SHA-256 so you can check it. If it differs, pass that release's keystore to the action (`keystore-base64` and the rest), and it re-signs the APK.
+- **Monorepos:** add `defaults: { run: { working-directory: apps/mobile } }` to the build job, and point `cache-dependency-path` at your lockfile. For pnpm or Yarn, change the install step.
+- **Building on the runner instead:** with `eas build --local`, the build runs on GitHub's runner, not on Expo's servers. Replace the **Build on EAS** step with the one below. The build job then holds your signing key, because EAS downloads it there.
+
+```yaml
+- run: npx --yes eas-cli@28.0.0 build --platform android --profile dapp-store --local --non-interactive --output "$RUNNER_TEMP/app.apk"
+  env:
+    EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+```
+
+Then drop the **Download the APK** step: the APK is already in `$RUNNER_TEMP/app.apk`.

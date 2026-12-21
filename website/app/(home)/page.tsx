@@ -39,7 +39,7 @@ export default function HomePage() {
         <div>
           <h2 className="text-3xl font-semibold tracking-[-.04em]">Add a publish step</h2>
           <p className="mt-4 leading-7 text-slate-600">
-            Already have a signed APK? Replace <code className="text-sm whitespace-nowrap">&lt;commit-sha&gt;</code> with the action commit you trust. For Gradle, Expo or Flutter, start with a complete workflow.
+            Already have a signed APK? Replace <code className="text-sm whitespace-nowrap">&lt;commit-sha&gt;</code> with the action commit you trust. For Gradle, Expo, EAS or Flutter, start with a complete workflow.
           </p>
           <Link href="/docs/workflows" className="mt-5 inline-flex items-center gap-2 text-sm font-medium text-fd-primary hover:underline">
             Browse workflows <ArrowRight size={16} />

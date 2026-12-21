@@ -181,15 +181,112 @@ jobs:
 
 Set `android.versionCode` in `app.json`/`app.config.*` and bump it for every release, or the portal rejects the update. In a monorepo where the lockfile sits at the root, point `cache-dependency-path` there and adjust the install step to your package manager.
 
-**With `eas build --local` instead:** use an EAS profile that outputs an APK (`"android": { "buildType": "apk" }`) and replace the prebuild and Gradle steps in the build job with:
+Building with EAS instead? See the next section.
+
+### EAS Build
+
+EAS builds and signs the APK with the credentials it already manages, so the publish job needs no keystore inputs. Setup:
+
+1. Add an APK profile to `eas.json`, since the dApp Store takes APKs and production builds default to AABs:
+
+   ```json
+   { "build": { "dapp-store": { "extends": "production", "android": { "buildType": "apk" } } } }
+   ```
+
+   With `"appVersionSource": "remote"` and `"autoIncrement": true`, EAS raises `versionCode` on every build.
+2. Create an [Expo access token](https://docs.expo.dev/accounts/programmatic-access/), ideally for a robot user. Store it as `EXPO_TOKEN` in a second environment, `eas`, that allows only your release tags. The token can start builds signed with your release key, and the job that uses it installs your npm packages, so keep it apart from the `dapp-store` secrets.
+
+**Build on release:** publishing a release builds that commit on EAS and submits it.
 
 ```yaml
-      - run: npx eas-cli@<version> build --platform android --profile dapp-store --local --non-interactive --output dapp-store.apk
+name: Publish to dApp Store
+
+on:
+  release:
+    types: [published]
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120 # includes time in the EAS queue
+    environment: eas # holds EXPO_TOKEN, apart from your store secrets
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build on EAS
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: npx --yes eas-cli@28.0.0 build --platform android --profile dapp-store --non-interactive --json > "$RUNNER_TEMP/builds.json"
+      - name: Download the APK
+        run: |
+          url="$(jq -r '.[0].artifacts.buildUrl // empty' "$RUNNER_TEMP/builds.json")"
+          if [[ "$url" != https://*.apk ]]; then
+            echo '::error::The EAS build has no APK. Set "android": { "buildType": "apk" } in the dapp-store profile.'
+            exit 1
+          fi
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/app.apk" "$url"
+          jq -r '.[0] | "EAS build `\(.id)`: profile \(.buildProfile), version \(.appVersion) (\(.appBuildVersion)), commit `\(.gitCommitHash)`"' \
+            "$RUNNER_TEMP/builds.json" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: apk
+          path: ${{ runner.temp }}/app.apk
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment: dapp-store
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: apk
+          path: apk
+      - uses: dovidmoishe/dapp-store-publish@<commit-sha>
+        with:
+          apk-path: apk/app.apk
+          api-key: ${{ secrets.DAPP_STORE_API_KEY }}
+          signer-keypair: ${{ secrets.DAPP_STORE_SIGNER_KEYPAIR }}
+```
+
+EAS queues builds, so the build job allows two hours.
+
+**Publish a build you already tested:** build with `eas build -p android --profile dapp-store`, test it, then publish a GitHub release on the same commit. Replace the "Build on EAS" step with this one, which finds that exact build instead of making a new one:
+
+```yaml
+      - name: Find the EAS build of this commit
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          npx --yes eas-cli@28.0.0 build:list --platform android --status finished --build-profile dapp-store \
+            --git-commit-hash "$GITHUB_SHA" --limit 1 --non-interactive --json > "$RUNNER_TEMP/builds.json"
+          if [[ "$(jq length "$RUNNER_TEMP/builds.json")" == 0 ]]; then
+            echo "::error::No finished dapp-store EAS build for commit $GITHUB_SHA. Build it first: eas build -p android --profile dapp-store"
+            exit 1
+          fi
+```
+
+Both record the EAS build ID, profile, version and commit in the job summary. EAS's keystore must be the key your first dApp Store release used. If it isn't, pass that release's keystore to the action and it re-signs.
+
+To build on the runner with `eas build --local` instead, replace the "Build on EAS" step with the one below and drop "Download the APK". The build job then holds your signing key, because EAS downloads it there.
+
+```yaml
+      - run: npx --yes eas-cli@28.0.0 build --platform android --profile dapp-store --local --non-interactive --output "$RUNNER_TEMP/app.apk"
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
 ```
-
-Upload `apps/mobile/dapp-store.apk`, and drop the keystore inputs from the publish job. EAS signs with the credentials it manages, which must be the same key as your first dApp Store release. That build job then holds your signing key, because EAS fetches it there.
 
 ### Flutter
 
