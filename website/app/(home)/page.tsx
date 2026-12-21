@@ -1,7 +1,6 @@
 import Link from 'next/link';
 import { ServerCodeBlock } from 'fumadocs-ui/components/codeblock.rsc';
-import { ArrowRight, BookOpen, FileCode2, GitPullRequestArrow, ShieldCheck, Tag, Workflow } from 'lucide-react';
-import { ReleaseStack } from '@/components/release-stack';
+import { ArrowRight, BookOpen, FileCode2, GitPullRequestArrow, ShieldCheck, Tag } from 'lucide-react';
 import { repoUrl } from '@/lib/shared';
 
 const snippet = `- uses: dovidmoishe/dapp-store-publish@<commit-sha>
@@ -19,27 +18,21 @@ const guides = [
 export default function HomePage() {
   return (
     <main className="mx-auto w-full max-w-6xl px-6 text-[#19172b] sm:px-10">
-      <section className="grid items-center gap-2 pt-14 pb-6 md:grid-cols-[1.12fr_1fr] md:py-20 lg:py-24">
-        <div>
-          <p className="flex items-center gap-2 text-sm font-medium text-fd-primary">
-            <Workflow size={17} /> GitHub Action
-          </p>
-          <h1 className="mt-5 text-[clamp(2rem,10vw,3rem)] md:text-[min(5.25vw,4.125rem)] leading-[1.04] font-semibold tracking-[-0.058em]">
-            Ship to the Solana<br />dApp Store from<br />GitHub Releases
-          </h1>
-          <p className="mt-6 max-w-[29rem] text-lg leading-relaxed text-slate-600">
-            Publish a release on GitHub. The action signs your Android update, checks the APK and submits it for review with your release notes.
-          </p>
-          <div className="mt-8 flex flex-wrap gap-3 text-sm font-medium">
-            <Link href="/docs/setup" className="flex items-center gap-2 rounded-lg bg-fd-primary px-5 py-3 text-white shadow-sm transition-colors hover:bg-violet-800">
-              Get started <ArrowRight size={16} />
-            </Link>
-            <Link href="/docs" className="flex items-center gap-2 rounded-lg border border-fd-border px-4 py-3 transition-colors hover:bg-fd-accent">
-              <BookOpen size={16} /> Read the docs
-            </Link>
-          </div>
+      <section className="flex flex-col items-center py-16 text-center md:py-24 lg:py-28">
+        <h1 className="max-w-[15em] text-[clamp(2.4rem,6.1vw,4.5rem)] leading-[1.04] font-semibold tracking-[-0.045em] text-balance">
+          Ship to the Solana dApp&nbsp;Store from GitHub Releases
+        </h1>
+        <p className="mt-6 max-w-xl text-lg leading-relaxed text-balance text-slate-600">
+          Publish a GitHub release to sign, check and submit your Android update for review with your release notes.
+        </p>
+        <div className="mt-8 flex flex-wrap justify-center gap-3 text-sm font-medium">
+          <Link href="/docs/setup" className="flex items-center gap-2 rounded-lg bg-fd-primary px-5 py-3 text-white shadow-sm transition-colors hover:bg-violet-800">
+            Get started <ArrowRight size={16} />
+          </Link>
+          <Link href="/docs" className="flex items-center gap-2 rounded-lg border border-fd-border px-4 py-3 transition-colors hover:bg-fd-accent">
+            <BookOpen size={16} /> Read the docs
+          </Link>
         </div>
-        <div className="mx-auto w-full max-w-80 md:max-w-none"><ReleaseStack /></div>
       </section>
 
       <section className="grid items-center gap-8 border-y border-fd-border py-14 lg:grid-cols-[.85fr_1.6fr] lg:gap-14 lg:py-20">
