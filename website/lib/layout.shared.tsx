@@ -1,3 +1,4 @@
+import { Upload } from "lucide-react";
 import type { BaseLayoutProps } from 'fumadocs-ui/layouts/shared';
 import { appName, repoUrl } from './shared';
 
@@ -6,7 +7,7 @@ export function baseOptions(): BaseLayoutProps {
     nav: {
       title: (
         <span className="flex items-center gap-2 font-semibold">
-          <span className="inline-block size-5 rounded-md bg-gradient-to-br from-violet-500 to-fuchsia-500" aria-hidden />
+          <Upload aria-hidden className="size-7 rounded-lg bg-fd-primary p-1.5 text-white" strokeWidth={2.5} />
           {appName}
         </span>
       ),
