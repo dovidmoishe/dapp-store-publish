@@ -1,0 +1,243 @@
+---
+title: Workflows
+description: Copy the one that matches your app into .github/workflows/publish-dapp-store.yml.
+---
+
+Every workflow runs when you publish a GitHub release. All except the prebuilt one have two jobs:
+
+- **build** makes the APK, with no secrets, and uploads it as an artifact.
+- **publish** downloads it, runs in the `dapp-store` environment that holds your secrets, and calls this action.
+
+Only the build job changes between frameworks. Replace `<commit-sha>` with the action commit you want to pin.
+
+<Tabs items={['Native Android', 'Expo', 'Flutter', 'Prebuilt APK']}>
+<Tab value="Native Android">
+
+```yaml title=".github/workflows/publish-dapp-store.yml"
+name: Publish to dApp Store
+
+on:
+  release:
+    types: [published]
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ./gradlew assembleRelease
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: apk
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment: dapp-store
+    permissions:
+      contents: write # to add the result to the release notes
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: apk
+          path: apk
+      - uses: dovidmoishe/dapp-store-publish@<commit-sha>
+        with:
+          apk-path: apk/app-release-unsigned.apk
+          keystore-base64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          keystore-password: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          key-alias: ${{ secrets.ANDROID_KEY_ALIAS }}
+          key-password: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          api-key: ${{ secrets.DAPP_STORE_API_KEY }}
+          signer-keypair: ${{ secrets.DAPP_STORE_SIGNER_KEYPAIR }}
+```
+
+GitHub's `ubuntu-24.04` runner already has the Android SDK and Java 17. If your build needs another JDK, add `actions/setup-java` to the build job.
+
+Gradle names the APK `app-release-unsigned.apk` when the release build has no signing config; the action signs it. If your build already signs with your release key, use `apk/app-release.apk` and remove the four keystore lines.
+
+</Tab>
+<Tab value="Expo">
+
+`npx expo prebuild` generates `android/`, then Gradle builds it. Expo's generated project signs release builds with the debug key, so the publish job re-signs with your real keystore.
+
+```yaml title=".github/workflows/publish-dapp-store.yml"
+name: Publish to dApp Store
+
+on:
+  release:
+    types: [published]
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: apps/mobile # your Expo app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/mobile/package-lock.json
+      - run: npm ci
+      - run: npx expo prebuild --platform android --no-install
+      - run: ./gradlew assembleRelease
+        working-directory: apps/mobile/android
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: apk
+          path: apps/mobile/android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment: dapp-store
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: apk
+          path: apk
+      - uses: dovidmoishe/dapp-store-publish@<commit-sha>
+        with:
+          apk-path: apk/app-release.apk
+          keystore-base64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          keystore-password: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          key-alias: ${{ secrets.ANDROID_KEY_ALIAS }}
+          key-password: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          api-key: ${{ secrets.DAPP_STORE_API_KEY }}
+          signer-keypair: ${{ secrets.DAPP_STORE_SIGNER_KEYPAIR }}
+```
+
+- Change `apps/mobile` to where your Expo app lives, or `.` if it's at the root.
+- Set `android.versionCode` in `app.json` or `app.config.*`, and raise it for every release.
+- In a monorepo with the lockfile at the root, point `cache-dependency-path` there.
+
+**With `eas build --local`:** use an EAS profile that outputs an APK (`"android": { "buildType": "apk" }`), and replace the prebuild and Gradle steps with:
+
+```yaml
+- run: npx eas-cli@<version> build --platform android --profile dapp-store --local --non-interactive --output dapp-store.apk
+  env:
+    EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+```
+
+Upload `apps/mobile/dapp-store.apk` and remove the keystore lines from the publish job. EAS signs with its managed credentials, which must be the same key as your first release. That build job then holds your signing key.
+
+</Tab>
+<Tab value="Flutter">
+
+Flutter's default template also signs release builds with the debug key, so the publish job signs with your release keystore.
+
+```yaml title=".github/workflows/publish-dapp-store.yml"
+name: Publish to dApp Store
+
+on:
+  release:
+    types: [published]
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+      - run: flutter build apk --release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment: dapp-store
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: apk
+          path: apk
+      - uses: dovidmoishe/dapp-store-publish@<commit-sha>
+        with:
+          apk-path: apk/app-release.apk
+          keystore-base64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          keystore-password: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          key-alias: ${{ secrets.ANDROID_KEY_ALIAS }}
+          key-password: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          api-key: ${{ secrets.DAPP_STORE_API_KEY }}
+          signer-keypair: ${{ secrets.DAPP_STORE_SIGNER_KEYPAIR }}
+```
+
+- The version comes from `version: 1.2.3+4` in `pubspec.yaml`: `1.2.3` is the versionName and `4` the versionCode. Raise the number after `+` for every release.
+- Build one universal APK. `--split-per-abi` makes several, and the dApp Store takes one per release.
+
+</Tab>
+<Tab value="Prebuilt APK">
+
+Build and sign however you like, attach the APK to the GitHub release, then publish it.
+
+```yaml title=".github/workflows/publish-dapp-store.yml"
+name: Publish to dApp Store
+
+on:
+  release:
+    types: [published]
+
+permissions: {}
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    environment: dapp-store
+    permissions:
+      contents: write
+    steps:
+      - name: Download the APK from the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.apk' --output app.apk
+
+      - uses: dovidmoishe/dapp-store-publish@<commit-sha>
+        with:
+          apk-path: app.apk
+          api-key: ${{ secrets.DAPP_STORE_API_KEY }}
+          signer-keypair: ${{ secrets.DAPP_STORE_SIGNER_KEYPAIR }}
+```
+
+`--pattern '*.apk'` must match exactly one file on the release.
+
+</Tab>
+</Tabs>
+
+## One job instead of two
+
+The `build-command` input builds and publishes in a single step. It's shorter, but then the build runs alongside your API key, wallet and keystore. Use it only for builds whose every dependency you trust. [More on this](/docs/security#why-build-and-publish-are-separate-jobs)

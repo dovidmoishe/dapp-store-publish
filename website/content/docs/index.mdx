@@ -1,0 +1,46 @@
+---
+title: Introduction
+description: Publish a GitHub release, and your Android update is submitted to the Solana dApp Store.
+---
+
+`dapp-store-publish` is a GitHub Action. Add it to a release workflow once. After that, every GitHub release you publish:
+
+1. signs your APK with your release key (optional),
+2. checks it: release-signed, not debuggable, a valid version number,
+3. submits it to the dApp Store publisher portal, with your release notes as "What's new",
+4. adds a ✅ and a portal link to your GitHub release.
+
+It runs Solana Mobile's official [`dapp-store` CLI](https://github.com/solana-mobile/dapp-publishing), pinned and bundled, so nothing is installed while it runs.
+
+## How it works
+
+```txt
+You publish a GitHub release (tag v1.4.0)
+        │
+        ▼
+Job 1: build    builds the APK, with no secrets
+        │
+        ▼
+Job 2: publish  waits for your approval (optional), then this action
+        │       signs, checks and submits the APK
+        ▼
+✅ on your release, with a link to the portal
+```
+
+Building and publishing are separate jobs on purpose. A build runs lots of third-party code, like Gradle plugins and npm packages, and none of it ever sees your API key, wallet or keystore. [Why this matters](/docs/security#why-build-and-publish-are-separate-jobs)
+
+## What you need
+
+- An Android app already listed on the dApp Store. You do the first release by hand on the [publisher portal](https://publish.solanamobile.com); this action ships the updates after it.
+- A publisher portal API key.
+- A Solana wallet with a little SOL. Each release mints a small NFT, costing about 0.015 SOL.
+- Your release keystore: the same one you signed the first release with.
+
+## Next
+
+<Cards>
+  <Card title="Set it up" href="/docs/setup" description="A one-time walkthrough of about 15 minutes, ending with a dry run." />
+  <Card title="Copy a workflow" href="/docs/workflows" description="Native Android, Expo, Flutter, or an APK you already built." />
+  <Card title="Ship a release" href="/docs/releasing" description="What to do for each update, and what you'll see." />
+  <Card title="Troubleshooting" href="/docs/troubleshooting" description="Common errors and how to fix them." />
+</Cards>

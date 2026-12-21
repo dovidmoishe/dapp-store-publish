@@ -1,0 +1,123 @@
+---
+title: Set it up
+description: You do this once per app. After that, every release is just publishing it on GitHub.
+---
+
+<Steps>
+<Step>
+
+### Publish your first release by hand
+
+This action only ships **updates**. The portal finds your app by the APK's package name, so the app must already exist there.
+
+1. Sign in to the [publisher portal](https://publish.solanamobile.com) and connect your publisher wallet.
+2. Create the app, fill in the listing, then upload and submit your first signed release APK. This mints the App NFT.
+3. Keep the keystore you signed that APK with.
+
+<Callout type="warn" title="Keep your keystore">
+  Every update must use the **same signing key** and **package name** as the first release, with a higher
+  `versionCode`. If you lose the keystore, you can't update that listing.
+</Callout>
+
+</Step>
+<Step>
+
+### Get a portal API key
+
+In the portal, open [Settings → API keys](https://publish.solanamobile.com/dashboard/settings/api-keys) and create a key. Anyone with it can submit updates to your app, so treat it like a signing key.
+
+</Step>
+<Step>
+
+### Make a publishing wallet
+
+Each release mints a small NFT on Solana mainnet, which costs about 0.015 SOL. The action won't start unless the wallet it signs with holds at least 0.016 SOL.
+
+Create a wallet just for publishing with the [Solana CLI](https://docs.solanalabs.com/cli/install):
+
+```bash
+solana-keygen new --no-bip39-passphrase --outfile dapp-store-publisher.json
+solana address --keypair dapp-store-publisher.json
+```
+
+Send about 0.05 SOL to the printed address; that covers three releases. The file holds a JSON array of 64 numbers, and its whole contents become a secret in the next step.
+
+<Callout title="Keep it small">
+  This wallet lives in CI. Keep only a few releases' worth of SOL in it, never your main funds. [Why](/docs/security#the-publishing-wallet)
+</Callout>
+
+</Step>
+<Step>
+
+### Encode your keystore
+
+GitHub secrets are text, so convert the keystore file to base64:
+
+<Tabs items={['macOS', 'Linux']}>
+<Tab value="macOS">
+
+```bash
+base64 -i release.jks | pbcopy
+```
+
+</Tab>
+<Tab value="Linux">
+
+```bash
+base64 -w0 release.jks
+```
+
+</Tab>
+</Tabs>
+
+Skip this if your build already signs with your release key (for example with EAS), or if you attach a signed APK to the release.
+
+</Step>
+<Step>
+
+### Add the secrets to a GitHub environment
+
+In your app's repository, open **Settings → Environments → New environment** and name it `dapp-store`. Add these as **environment secrets**, not repository secrets:
+
+| Secret                      | Value                                                     |
+| --------------------------- | --------------------------------------------------------- |
+| `DAPP_STORE_API_KEY`        | The API key from step 2.                                  |
+| `DAPP_STORE_SIGNER_KEYPAIR` | The whole contents of `dapp-store-publisher.json`.        |
+| `ANDROID_KEYSTORE_BASE64`   | The base64 text from step 4.                              |
+| `ANDROID_KEYSTORE_PASSWORD` | Your keystore password.                                   |
+| `ANDROID_KEY_ALIAS`         | The key's alias in the keystore.                          |
+| `ANDROID_KEY_PASSWORD`      | The key's password. Leave it out if it's the same as the keystore's. |
+
+Then lock the environment down on the same page:
+
+- **Required reviewers:** add yourself, so every publish waits for your approval.
+- **Deployment branches and tags:** choose "Selected branches and tags" and add the tag rule `v*`.
+
+Also protect those tags so a shipped release can't be moved: go to **Settings → Rules → Rulesets → New tag ruleset**, target `v*`, and turn on "Restrict updates" and "Restrict deletions".
+
+When you're done, delete your local copies of the keypair file and the base64 text.
+
+</Step>
+<Step>
+
+### Add the workflow
+
+Create `.github/workflows/publish-dapp-store.yml` from the [workflow for your framework](/docs/workflows): native Android, Expo, Flutter, or a prebuilt APK.
+
+Replace `<commit-sha>` with the full commit SHA of the action version you want, from the [commit list](https://github.com/dovidmoishe/dapp-store-publish/commits/main). Pinned to a SHA, the code you run can't change under you.
+
+</Step>
+<Step>
+
+### Do a dry run
+
+Add `dry-run: true` under the action's `with:`, then publish a test release on GitHub. You can mark it as a pre-release.
+
+A dry run does everything except submit. It builds, signs, reads the version, checks the wallet, and prints the "What's new" text it would send. It doesn't touch the portal or edit the release.
+
+<Callout type="success" title="Done">
+  Once the dry run passes, remove `dry-run: true` and delete the test release. Next: [ship a release](/docs/releasing).
+</Callout>
+
+</Step>
+</Steps>

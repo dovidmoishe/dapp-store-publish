@@ -1,0 +1,52 @@
+---
+title: Security
+description: Your API key, signing key and wallet can ship code to your users. Here's how to keep them safe in CI.
+---
+
+## Checklist
+
+- Pin this action, and every other action, to a full commit SHA.
+- Build in one job and publish in another; only the publish job uses the `dapp-store` environment.
+- Keep the secrets in that environment, with required reviewers and only `v*` tags allowed.
+- Protect your release tags with a ruleset so they can't be moved or deleted.
+- Use a separate publishing wallet, with only a few releases' worth of SOL.
+- Grant the least permissions: `permissions: {}` at the top, `contents: write` only on publish.
+- Run on published releases only, never on `pull_request`.
+
+## Why build and publish are separate jobs
+
+A build runs a lot of code you didn't write: Gradle plugins, npm packages and the scripts they start. Anything running in the same job as your secrets can read them, because it runs as the same user.
+
+The action hides its inputs from the programs it starts, but that only stops accidental leaks, not code that goes looking. So the build job gets no secrets and hands the APK over as an artifact. The publish job runs only this action and the Android SDK's signing tools.
+
+## Why an environment
+
+Repository secrets reach every workflow in the repo, including one someone with write access adds on a branch. Environment secrets reach only jobs that name the environment, and only once its rules pass:
+
+- **required reviewers**, so a person approves every publish;
+- **allowed tags**, so a tag on an unreviewed commit can't reach them.
+
+## Why pin to a commit SHA
+
+A tag like `@v1` can be moved to different code at any time; a full commit SHA can't. Pin every third-party action to a SHA, with the version in a comment. Dependabot can bump them for you.
+
+## The publishing wallet
+
+The wallet lives in CI, so treat it as exposed and keep it small. Each release costs about 0.015 SOL.
+
+Solana Mobile's CLI checks each transaction the portal asks it to sign, which blocks plain transfers out of the wallet. It doesn't cap the priority fee, though, so a compromised portal or CLI could still spend the balance on fees.
+
+## What the action does with your secrets
+
+- Masks them in logs. Errors it writes to your release notes and job summary have them replaced with `***` too, since GitHub only masks logs.
+- Writes the keystore and wallet with owner-only permissions into a private temp folder, deletes each after use, and removes the folder even when a step fails.
+- Passes keystore passwords through environment variables, not the command line, and the API key through `DAPP_STORE_API_KEY`.
+- Removes its inputs and the runner's Actions and OIDC tokens from the environment of the programs it starts.
+- Runs the CLI from the temp folder, so it never loads a `.env` from your repo. GitHub workflow commands are off while it runs, so text from the portal can't act as one.
+- Checks the format of IDs and addresses from the portal before they reach outputs or your release notes.
+
+The official CLI and its dependencies are bundled at pinned versions, so nothing is downloaded while the action runs.
+
+## Reporting a problem
+
+Report security issues privately through [GitHub's private vulnerability reporting](https://github.com/dovidmoishe/dapp-store-publish/security/advisories/new), not in a public issue.

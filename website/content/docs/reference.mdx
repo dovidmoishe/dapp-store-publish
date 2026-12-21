@@ -1,0 +1,80 @@
+---
+title: Inputs and outputs
+description: Everything you can pass to the action, and everything it gives back.
+---
+
+## Inputs
+
+### The APK
+
+| Input               | Default | Description                                                                                                                                                                                          |
+| ------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apk-path`          |         | The APK to submit, relative to `working-directory`. Required unless `build-command` is set.                                                                                                         |
+| `build-command`     |         | Bash command that builds the APK. Without `apk-path`, the action then finds one release APK under `**/build/outputs/apk/**/release/` or `build/app/outputs/flutter-apk/`. Runs alongside your secrets. |
+| `working-directory` | `.`     | Folder for `build-command` and a relative `apk-path`.                                                                                                                                                |
+
+### The store
+
+| Input                   | Default       | Description                                                                                                          |
+| ----------------------- | ------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `api-key`               |               | Publisher portal API key. Required unless `dry-run`.                                                                 |
+| `signer-keypair`        |               | Wallet that signs the release NFT: a Solana CLI keypair file's JSON array, or that file base64-encoded. Needs ≥ 0.016 SOL. Required unless `dry-run`. |
+| `whats-new`             | release notes | "What's new" text. Defaults to the release's notes, then its title.                                                  |
+| `whats-new-max-length`  | `4000`        | Longer text is cut at a word break and ends in "…".                                                                  |
+| `previous-version-code` |               | Fail unless the APK's `versionCode` is higher than this.                                                             |
+| `dry-run`               | `false`       | Check everything, submit nothing, leave the release alone.                                                           |
+
+### Signing
+
+Set the first three to have the action zipalign and sign the APK with `apksigner`, which replaces any existing signature, such as the debug one. Leave all four out if the APK is already signed with your release key.
+
+| Input               | Default           | Description                            |
+| ------------------- | ----------------- | -------------------------------------- |
+| `keystore-base64`   |                   | Your `.jks` or `.keystore`, base64-encoded. |
+| `keystore-password` |                   | Keystore password.                     |
+| `key-alias`         |                   | Alias of the signing key.              |
+| `key-password`      | keystore password | Password of the signing key.           |
+
+### GitHub and advanced
+
+| Input                | Default                            | Description                                                                      |
+| -------------------- | ---------------------------------- | -------------------------------------------------------------------------------- |
+| `comment-on-release` | `true`                             | Add the result to the release notes. Needs `permissions: contents: write`.       |
+| `github-token`       | `github.token`                     | Token used to edit the release.                                                  |
+| `portal-url`         | `https://publish.solanamobile.com` | Portal address. Must be https.                                                   |
+| `rpc-url`            | public mainnet                     | Solana RPC for the balance check. Treated as a secret, since it may hold an API key. |
+| `idempotency-key`    | random per run                     | Sent to the portal so a retried submission isn't duplicated.                     |
+
+## Outputs
+
+| Output                 | Description                                                                              |
+| ---------------------- | ---------------------------------------------------------------------------------------- |
+| `release-id`           | The portal's release ID. Also set when a submission fails after the portal created it.   |
+| `portal-url`           | Link to the release in the portal, or to the dashboard on a dry run.                     |
+| `release-mint-address` | Address of the release NFT.                                                              |
+| `version-name`         | `versionName` read from the APK.                                                         |
+| `version-code`         | `versionCode` read from the APK.                                                         |
+| `package-name`         | Package name read from the APK.                                                          |
+| `apk-path`             | Full path of the submitted APK; the `-signed.apk` copy when the action signs.            |
+
+Give the step an `id` to use them later, for example to post the link to Slack or Discord:
+
+```yaml
+- id: publish
+  uses: dovidmoishe/dapp-store-publish@<commit-sha>
+  with:
+    # ...
+- run: echo "Submitted ${{ steps.publish.outputs.version-name }}: ${{ steps.publish.outputs.portal-url }}"
+```
+
+## Checks before submitting
+
+The action stops before anything reaches the portal if:
+
+- the APK isn't signed, or is signed with the Android debug key. It prints the certificate's SHA-256 so you can compare it with your first release;
+- the APK is a debuggable build;
+- `versionCode` is outside 1 to 2,100,000,000, or not above `previous-version-code`;
+- "What's new" is empty;
+- the wallet isn't a valid Solana keypair. This is checked on dry runs too.
+
+It warns, without stopping, when the release tag doesn't match `versionName`.

@@ -1,0 +1,64 @@
+---
+title: Troubleshooting
+description: The error is in the ❌ block on your release and in the run's log. Find it below.
+---
+
+## "The portal could not match package … to an existing app"
+
+The app isn't on the dApp Store yet, or its package name differs from your APK's. Do the [first release by hand](/docs/setup), then re-run. Check that `applicationId` in your build matches the listing exactly.
+
+## "Signer … has 0.000000 SOL, but publishing needs at least 0.016000 SOL"
+
+The publishing wallet is low. Send SOL to the address in the message, on **mainnet**, and re-run. About 0.05 SOL covers three releases.
+
+## "`signer-keypair` is not a valid keypair"
+
+`DAPP_STORE_SIGNER_KEYPAIR` must be the whole contents of a keypair file: a JSON array of 64 numbers, from `[` to `]`. A wallet address, seed phrase or base58 private key won't work. Make the file with `solana-keygen` as in [setup](/docs/setup).
+
+## "… is signed with the Android debug key"
+
+Expo, React Native and Flutter sign release builds with the debug key unless you set up signing. Pass your keystore to the action (`keystore-base64`, `keystore-password`, `key-alias`), and it signs over the debug signature.
+
+## "… is not signed or its signature is invalid"
+
+The APK has no signature. Pass the keystore inputs, or set up release signing in your build.
+
+## "The APK is a debug build"
+
+Build with `assembleRelease` or `flutter build apk --release`, and check that your artifact path points at the `release` folder.
+
+## "versionCode … has not gone up"
+
+Raise `versionCode` in your app (`build.gradle`, `android.versionCode` in `app.json`, or the number after `+` in `pubspec.yaml`), commit, and make a new release. Re-running would build the same version again.
+
+## The portal says the signature doesn't match
+
+Updates must be signed with the same key as your first release. Compare the "Signing certificate SHA-256" line in the run's log with your first APK:
+
+```bash
+apksigner verify --print-certs first-release.apk
+```
+
+## "Could not update the release" or a 403 from the GitHub API
+
+The submission went through; only the note on the release failed. Give the publish job `permissions: contents: write`, or set `comment-on-release: false`.
+
+## "APK not found", "No release APK found" or "Found several release APKs"
+
+Point `apk-path` at the file. In the two-job setup, the path is inside the download step's `path:` folder, for example `apk/app-release.apk`. Add `- run: ls -R apk` before the action to see what was downloaded.
+
+## "Android SDK build-tools not found"
+
+GitHub's `ubuntu-*` runners include the Android SDK. On another runner, add `android-actions/setup-android` before the action.
+
+## "No "what's new" text"
+
+The release has no notes and no title, or the workflow didn't start from a release. Write release notes, or set `whats-new`.
+
+## The run is stuck on "Waiting"
+
+Your `dapp-store` environment is waiting for approval: open the run and click **Review deployments**. If it says the tag isn't allowed, the tag doesn't match the environment's rule, for example `v*`.
+
+## Something else
+
+Re-run with [debug logging](https://docs.github.com/en/actions/monitoring-and-troubleshooting-workflows/troubleshooting-workflows/enabling-debug-logging) on, and [open an issue](https://github.com/dovidmoishe/dapp-store-publish/issues/new) with the error. Remove anything private first: the action never prints your secrets, but your own steps might.

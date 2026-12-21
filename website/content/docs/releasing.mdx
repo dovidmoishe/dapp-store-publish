@@ -1,0 +1,63 @@
+---
+title: Ship a release
+description: Once you're set up, each update takes three steps.
+---
+
+<Steps>
+<Step>
+
+### Raise the version
+
+Increase `versionCode` and update `versionName` in `build.gradle`, `app.json` (Expo) or `pubspec.yaml` (Flutter). Commit and push.
+
+</Step>
+<Step>
+
+### Publish a GitHub release
+
+Go to **Releases → Draft a new release**, create a tag such as `v1.4.0`, and write what changed. Those notes become "What's new" in the dApp Store.
+
+</Step>
+<Step>
+
+### Approve the run
+
+If you turned on required reviewers, open the run under **Actions** and click **Review deployments**.
+
+</Step>
+</Steps>
+
+The update then goes into Solana Mobile's review queue, the same as an upload by hand.
+
+## What you'll see
+
+When the run finishes, the action adds a short block to the end of your release notes. It shows the package, version, a link to the run, and one of these results:
+
+| Result                                            | Meaning                                                                          |
+| ------------------------------------------------- | -------------------------------------------------------------------------------- |
+| ✅ Submitted to the Solana dApp Store for review | The update is in review. Links to the release in the portal, with the NFT address. |
+| ❌ Solana dApp Store submission failed           | The block shows the error. See [Troubleshooting](/docs/troubleshooting).          |
+
+The same summary appears on the workflow run's page. To leave your release notes untouched, set `comment-on-release: false`. The job then doesn't need `contents: write` either.
+
+## The "What's new" text
+
+- By default it's your release notes, or the release title if the notes are empty.
+- To write it yourself, set `whats-new`.
+- HTML comments are removed. Text over 4,000 characters is cut at a word break; change the limit with `whats-new-max-length`.
+
+## Re-running
+
+If a run fails, fix the cause and click **Re-run jobs**. The block in the release notes is replaced, not duplicated. If an earlier run already submitted this versionCode, a failed re-run keeps the ✅.
+
+If the portal already created the release before the failure, the run still records its `release-id`, so you can find it in the portal.
+
+## Version checks
+
+The action reads the version from the APK, not from your tag, and checks that:
+
+- `versionCode` is between 1 and 2,100,000,000,
+- it's higher than `previous-version-code`, if you set that input,
+- `versionName` matches the tag. A mismatch is only a warning.
+
+API keys can't read the live version, so the action can't check that `versionCode` went up unless you set `previous-version-code`. The portal itself rejects an update whose version hasn't gone up.
