@@ -1,0 +1,34 @@
+{
+  "name": "dapp-store-publish",
+  "version": "0.1.0",
+  "description": "Set up a GitHub Actions workflow that publishes your Android app to the Solana dApp Store",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "dapp-store-publish": "bin.js"
+  },
+  "files": [
+    "bin.js",
+    "project.js",
+    "workflow.js"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dovidmoishe/dapp-store-publish.git",
+    "directory": "cli"
+  },
+  "homepage": "https://dovidmoishe.github.io/dapp-store-publish/",
+  "bugs": "https://github.com/dovidmoishe/dapp-store-publish/issues",
+  "keywords": [
+    "solana",
+    "solana-mobile",
+    "dapp-store",
+    "github-actions",
+    "android",
+    "expo",
+    "eas"
+  ]
+}

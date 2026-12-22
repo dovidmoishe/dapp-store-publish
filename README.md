@@ -162,7 +162,7 @@ jobs:
     runs-on: ubuntu-24.04
     environment: dapp-store
     permissions:
-      contents: write
+      contents: write # to add the result to the release notes
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -248,7 +248,7 @@ jobs:
     runs-on: ubuntu-24.04
     environment: dapp-store
     permissions:
-      contents: write
+      contents: write # to add the result to the release notes
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -325,7 +325,7 @@ jobs:
     runs-on: ubuntu-24.04
     environment: dapp-store
     permissions:
-      contents: write
+      contents: write # to add the result to the release notes
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -362,7 +362,7 @@ jobs:
     runs-on: ubuntu-24.04
     environment: dapp-store
     permissions:
-      contents: write
+      contents: write # to add the result to the release notes
     steps:
       - name: Download the APK from the release
         env:

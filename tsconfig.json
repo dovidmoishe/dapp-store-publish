@@ -9,7 +9,9 @@
     "skipLibCheck": true,
     "types": ["node"],
     "isolatedModules": true,
-    "verbatimModuleSyntax": false
+    "verbatimModuleSyntax": false,
+    "allowJs": true,
+    "checkJs": true
   },
-  "include": ["src", "tests"]
+  "include": ["src", "tests", "cli"]
 }
