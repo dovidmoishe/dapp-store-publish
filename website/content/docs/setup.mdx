@@ -102,16 +102,22 @@ When you're done, delete your local copies of the keypair file and the base64 te
 
 ### Add the workflow
 
-Create `.github/workflows/publish-dapp-store.yml` from the [workflow for your framework](/docs/workflows): native Android, Expo, Flutter, or a prebuilt APK.
+At the root of your app's repository, run:
 
-Replace `<commit-sha>` with the full commit SHA of the action version you want, from the [commit list](https://github.com/dovidmoishe/dapp-store-publish/commits/main). Pinned to a SHA, the code you run can't change under you.
+```bash
+npx dapp-store-publish init
+```
+
+It detects your app (Expo with or without EAS, native Android, Flutter, or a prebuilt APK) and your package manager. Then it writes `.github/workflows/publish-dapp-store.yml`, with the action pinned to a commit SHA so the code you run can't change under you. For EAS, it also adds the APK profile to `eas.json`. The workflow starts with `dry-run: true`, which the next step uses.
+
+To write it by hand instead, copy the [workflow for your framework](/docs/workflows) and replace `<commit-sha>` with the full commit SHA of the action version you want, from the [commit list](https://github.com/dovidmoishe/dapp-store-publish/commits/main).
 
 </Step>
 <Step>
 
 ### Do a dry run
 
-Add `dry-run: true` under the action's `with:`, then publish a test release on GitHub. You can mark it as a pre-release.
+Make sure the action's `with:` has `dry-run: true` (`init` adds it; add it yourself if you wrote the workflow by hand), then publish a test release on GitHub. You can mark it as a pre-release.
 
 A dry run does everything except submit. It builds, signs, reads the version, checks the wallet, and prints the "What's new" text it would send. It doesn't touch the portal or edit the release.
 

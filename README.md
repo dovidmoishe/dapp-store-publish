@@ -12,6 +12,12 @@ One step in your release workflow:
 
 **Docs and step-by-step setup: https://dovidmoishe.github.io/dapp-store-publish/**
 
+To add it to your app's repository, run this at its root. It detects your framework and package manager, and writes one of the [workflows](#workflows) below, with every action pinned to a commit:
+
+```sh
+npx dapp-store-publish init
+```
+
 It drives Solana Mobile's official [`dapp-store` CLI](https://github.com/solana-mobile/dapp-publishing) (`@solana-mobile/dapp-store-cli`, pinned to 1.0.1 and bundled into `dist/`, so nothing is installed at run time).
 
 ```yaml
