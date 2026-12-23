@@ -47,6 +47,15 @@ Solana Mobile's CLI checks each transaction the portal asks it to sign, which bl
 
 The official CLI and its dependencies are bundled at pinned versions, so nothing is downloaded while the action runs.
 
+## Dependency advisories
+
+Scanners such as Dependabot flag 36 advisories in this repository, 2 of them critical. All of them are in the dependencies of Solana Mobile's CLI, not in the action's own code.
+
+- Most, including both critical ones, are in old Metaplex and Irys libraries that the CLI never imports when it publishes, so they aren't in the action at all.
+- The rest can at worst crash or hang the publish job. None can leak your secrets or change what gets submitted.
+
+[SECURITY.md](https://github.com/dovidmoishe/dapp-store-publish/blob/main/SECURITY.md#known-advisories-in-dependencies) goes through each one.
+
 ## Reporting a problem
 
 Report security issues privately through [GitHub's private vulnerability reporting](https://github.com/dovidmoishe/dapp-store-publish/security/advisories/new), not in a public issue.
