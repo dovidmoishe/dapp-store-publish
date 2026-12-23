@@ -1,5 +1,5 @@
 name: Publish to Solana dApp Store
-description: Build (optional), sign and submit an Android APK update to the Solana dApp Store, then report the result on the GitHub release.
+description: Build, sign and submit an Android APK update to the Solana dApp Store, and report the result on the GitHub release.
 author: dovidmoishe
 branding:
   icon: upload-cloud
