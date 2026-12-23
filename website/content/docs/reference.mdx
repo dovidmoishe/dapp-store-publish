@@ -61,7 +61,7 @@ Give the step an `id` to use them later, for example to post the link to Slack o
 
 ```yaml
 - id: publish
-  uses: dovidmoishe/dapp-store-publish@<commit-sha>
+  uses: dovidmoishe/dapp-store-publish@921b5d833828f89e599e9bd745fc1aba31a4275f # v1.0.0
   with:
     # ...
 - run: echo "Submitted ${{ steps.publish.outputs.version-name }}: ${{ steps.publish.outputs.portal-url }}"

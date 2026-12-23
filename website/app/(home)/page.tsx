@@ -3,7 +3,7 @@ import { ServerCodeBlock } from 'fumadocs-ui/components/codeblock.rsc';
 import { ArrowRight, BookOpen, FileCode2, GitPullRequestArrow, ShieldCheck, Tag } from 'lucide-react';
 import { repoUrl } from '@/lib/shared';
 
-const snippet = `- uses: dovidmoishe/dapp-store-publish@<commit-sha>
+const snippet = `- uses: dovidmoishe/dapp-store-publish@921b5d833828f89e599e9bd745fc1aba31a4275f # v1.0.0
   with:
     apk-path: apk/app-release.apk
     api-key: \${{ secrets.DAPP_STORE_API_KEY }}
@@ -39,7 +39,7 @@ export default function HomePage() {
         <div>
           <h2 className="text-3xl font-semibold tracking-[-.04em]">Add a publish step</h2>
           <p className="mt-4 leading-7 text-slate-600">
-            Already have a signed APK? Replace <code className="text-sm whitespace-nowrap">&lt;commit-sha&gt;</code> with the action commit you trust. For Gradle, Expo, EAS or Flutter, start with a complete workflow.
+            Already have a signed APK? Add this step to your release workflow. It pins the action to the v1.0.0 commit, so the code you run can&apos;t change under you. For Gradle, Expo, EAS or Flutter, start with a complete workflow.
           </p>
           <Link href="/docs/workflows" className="mt-5 inline-flex items-center gap-2 text-sm font-medium text-fd-primary hover:underline">
             Browse workflows <ArrowRight size={16} />

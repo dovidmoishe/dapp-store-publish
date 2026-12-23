@@ -8,7 +8,7 @@ Every workflow runs when you publish a GitHub release. All except the prebuilt o
 - **build** makes the APK, with no secrets, and uploads it as an artifact.
 - **publish** downloads it, runs in the `dapp-store` environment that holds your secrets, and calls this action.
 
-Only the build job changes between frameworks. Replace `<commit-sha>` with the action commit you want to pin.
+Only the build job changes between frameworks. Each workflow pins the action to the v1.0.0 commit. For a later version, take its commit from the [releases page](https://github.com/dovidmoishe/dapp-store-publish/releases).
 
 `npx dapp-store-publish init` writes the right one for you, pinned, and set up for your package manager and app directory.
 
@@ -51,7 +51,7 @@ jobs:
         with:
           name: apk
           path: apk
-      - uses: dovidmoishe/dapp-store-publish@<commit-sha>
+      - uses: dovidmoishe/dapp-store-publish@921b5d833828f89e599e9bd745fc1aba31a4275f # v1.0.0
         with:
           apk-path: apk/app-release-unsigned.apk
           keystore-base64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -118,7 +118,7 @@ jobs:
         with:
           name: apk
           path: apk
-      - uses: dovidmoishe/dapp-store-publish@<commit-sha>
+      - uses: dovidmoishe/dapp-store-publish@921b5d833828f89e599e9bd745fc1aba31a4275f # v1.0.0
         with:
           apk-path: apk/app-release.apk
           keystore-base64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -179,7 +179,7 @@ jobs:
         with:
           name: apk
           path: apk
-      - uses: dovidmoishe/dapp-store-publish@<commit-sha>
+      - uses: dovidmoishe/dapp-store-publish@921b5d833828f89e599e9bd745fc1aba31a4275f # v1.0.0
         with:
           apk-path: apk/app-release.apk
           keystore-base64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -220,7 +220,7 @@ jobs:
           TAG: ${{ github.event.release.tag_name }}
         run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.apk' --output app.apk
 
-      - uses: dovidmoishe/dapp-store-publish@<commit-sha>
+      - uses: dovidmoishe/dapp-store-publish@921b5d833828f89e599e9bd745fc1aba31a4275f # v1.0.0
         with:
           apk-path: app.apk
           api-key: ${{ secrets.DAPP_STORE_API_KEY }}

@@ -19,7 +19,28 @@ const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (path: string) => readFileSync(join(repoRoot, path), 'utf8');
 const workflowBlocks = (text: string) =>
   [...text.matchAll(/```yaml[^\n]*\n(name: Publish to dApp Store\n[\s\S]*?)```/g)].map((m) => m[1]);
-const placeholder = { sha: '<commit-sha>' };
+const pinPages = [
+  'README.md',
+  'website/content/docs/workflows.mdx',
+  'website/content/docs/eas.mdx',
+  'website/content/docs/reference.mdx',
+  'website/app/(home)/page.tsx',
+];
+const pins = (text: string) => [...text.matchAll(/dovidmoishe\/dapp-store-publish@[^\s`]*(?: # \S+)?/g)].map((m) => m[0]);
+const [, releasedSha = '', releasedTag = ''] =
+  /dovidmoishe\/dapp-store-publish@([0-9a-f]{40}) # (v\d+\.\d+\.\d+)$/m.exec(read('website/content/docs/workflows.mdx')) ?? [];
+const released = { sha: releasedSha, label: releasedTag };
+
+describe('docs', () => {
+  it('pin every example to the same released commit', () => {
+    expect(released.sha).toMatch(/^[0-9a-f]{40}$/);
+    for (const page of pinPages) {
+      const found = pins(read(page));
+      expect(found.length, page).toBeGreaterThan(0);
+      expect(new Set(found), page).toEqual(new Set([`dovidmoishe/dapp-store-publish@${released.sha} # ${released.label}`]));
+    }
+  });
+});
 
 describe('init templates', () => {
   const [native, expo, flutter, apk] = workflowBlocks(read('website/content/docs/workflows.mdx'));
@@ -27,13 +48,13 @@ describe('init templates', () => {
   const [eas] = workflowBlocks(easDocs);
 
   it('match the workflows in the docs', () => {
-    expect(renderWorkflow({ template: 'native', actionRef: placeholder })).toBe(native);
+    expect(renderWorkflow({ template: 'native', actionRef: released })).toBe(native);
     expect(
-      renderWorkflow({ template: 'expo', actionRef: placeholder, appDir: 'apps/mobile', lockDir: 'apps/mobile', packageManager: 'npm' }),
+      renderWorkflow({ template: 'expo', actionRef: released, appDir: 'apps/mobile', lockDir: 'apps/mobile', packageManager: 'npm' }),
     ).toBe(expo);
-    expect(renderWorkflow({ template: 'flutter', actionRef: placeholder })).toBe(flutter);
-    expect(renderWorkflow({ template: 'apk', actionRef: placeholder })).toBe(apk);
-    expect(renderWorkflow({ template: 'eas', actionRef: placeholder, appDir: '.', packageManager: 'npm' })).toBe(eas);
+    expect(renderWorkflow({ template: 'flutter', actionRef: released })).toBe(flutter);
+    expect(renderWorkflow({ template: 'apk', actionRef: released })).toBe(apk);
+    expect(renderWorkflow({ template: 'eas', actionRef: released, appDir: '.', packageManager: 'npm' })).toBe(eas);
   });
 
   it('match the README', () => {
@@ -44,7 +65,7 @@ describe('init templates', () => {
     const step = /```yaml\n(- name: Find the EAS build of this commit\n[\s\S]*?)```/.exec(easDocs)?.[1] ?? '';
     const indented = step.replace(/^(?=.)/gm, '      ');
     expect(indented).not.toBe('');
-    expect(renderWorkflow({ template: 'eas-tested', actionRef: placeholder, packageManager: 'npm' })).toBe(
+    expect(renderWorkflow({ template: 'eas-tested', actionRef: released, packageManager: 'npm' })).toBe(
       eas?.replace(`${easBuildStep().join('\n')}\n`, indented),
     );
   });
@@ -58,7 +79,7 @@ describe('init templates', () => {
   it('set up pnpm in a monorepo whose lockfile is at the root', () => {
     const out = renderWorkflow({
       template: 'eas',
-      actionRef: placeholder,
+      actionRef: released,
       appDir: 'apps/mobile',
       lockDir: '.',
       packageManager: 'pnpm',
@@ -86,12 +107,12 @@ describe('init templates', () => {
   });
 
   it('set up Yarn Berry and Bun without the setup-node cache', () => {
-    const berry = renderWorkflow({ template: 'expo', actionRef: placeholder, packageManager: 'yarn-berry' });
+    const berry = renderWorkflow({ template: 'expo', actionRef: released, packageManager: 'yarn-berry' });
     expect(berry).toContain('      - run: corepack enable\n      - run: yarn install --immutable\n');
     expect(berry).not.toContain('cache:');
     expect(berry).toContain('working-directory: android\n');
     expect(berry).toContain('path: android/app/build/outputs/apk/release/app-release.apk');
-    const bun = renderWorkflow({ template: 'expo', actionRef: placeholder, packageManager: 'bun' });
+    const bun = renderWorkflow({ template: 'expo', actionRef: released, packageManager: 'bun' });
     expect(bun).toContain('      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0\n      - run: bun install --frozen-lockfile\n');
   });
 
