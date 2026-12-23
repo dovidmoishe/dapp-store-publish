@@ -21,7 +21,7 @@ npx dapp-store-publish init
 It drives Solana Mobile's official [`dapp-store` CLI](https://github.com/solana-mobile/dapp-publishing) (`@solana-mobile/dapp-store-cli`, pinned to 1.0.1 and bundled into `dist/`, so nothing is installed at run time).
 
 ```yaml
-- uses: dovidmoishe/dapp-store-publish@921b5d833828f89e599e9bd745fc1aba31a4275f # v1.0.0
+- uses: dovidmoishe/dapp-store-publish@a2e7391f387cb761afa66d2539858704ebca4bfd # v1.0.1
   with:
     apk-path: app/build/outputs/apk/release/app-release.apk
     api-key: ${{ secrets.DAPP_STORE_API_KEY }}
@@ -110,7 +110,7 @@ jobs:
         with:
           name: apk
           path: apk
-      - uses: dovidmoishe/dapp-store-publish@921b5d833828f89e599e9bd745fc1aba31a4275f # v1.0.0
+      - uses: dovidmoishe/dapp-store-publish@a2e7391f387cb761afa66d2539858704ebca4bfd # v1.0.1
         with:
           apk-path: apk/app-release-unsigned.apk
           keystore-base64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -174,7 +174,7 @@ jobs:
         with:
           name: apk
           path: apk
-      - uses: dovidmoishe/dapp-store-publish@921b5d833828f89e599e9bd745fc1aba31a4275f # v1.0.0
+      - uses: dovidmoishe/dapp-store-publish@a2e7391f387cb761afa66d2539858704ebca4bfd # v1.0.1
         with:
           apk-path: apk/app-release.apk
           keystore-base64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -260,7 +260,7 @@ jobs:
         with:
           name: apk
           path: apk
-      - uses: dovidmoishe/dapp-store-publish@921b5d833828f89e599e9bd745fc1aba31a4275f # v1.0.0
+      - uses: dovidmoishe/dapp-store-publish@a2e7391f387cb761afa66d2539858704ebca4bfd # v1.0.1
         with:
           apk-path: apk/app.apk
           api-key: ${{ secrets.DAPP_STORE_API_KEY }}
@@ -337,7 +337,7 @@ jobs:
         with:
           name: apk
           path: apk
-      - uses: dovidmoishe/dapp-store-publish@921b5d833828f89e599e9bd745fc1aba31a4275f # v1.0.0
+      - uses: dovidmoishe/dapp-store-publish@a2e7391f387cb761afa66d2539858704ebca4bfd # v1.0.1
         with:
           apk-path: apk/app-release.apk
           keystore-base64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -376,7 +376,7 @@ jobs:
           TAG: ${{ github.event.release.tag_name }}
         run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.apk' --output app.apk
 
-      - uses: dovidmoishe/dapp-store-publish@921b5d833828f89e599e9bd745fc1aba31a4275f # v1.0.0
+      - uses: dovidmoishe/dapp-store-publish@a2e7391f387cb761afa66d2539858704ebca4bfd # v1.0.1
         with:
           apk-path: app.apk
           api-key: ${{ secrets.DAPP_STORE_API_KEY }}
