@@ -1,4 +1,3 @@
-export const appName = 'dapp-store-publish';
 export const docsRoute = '/docs';
 export const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? '';
 
